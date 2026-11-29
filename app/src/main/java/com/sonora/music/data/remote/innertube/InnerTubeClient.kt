@@ -8,6 +8,7 @@ import com.sonora.music.domain.model.HomeSection
 import com.sonora.music.domain.model.SearchItem
 import com.sonora.music.domain.model.Song
 import com.sonora.music.domain.model.StreamInfo
+import com.sonora.music.util.ArtistNameSplitter
 import com.sonora.music.util.SonoraLogger
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -271,8 +272,7 @@ class InnerTubeClient @Inject constructor(
         val cleanTitle = title.replace(Regex("\\(.*?\\)|\\[.*?]"), "").trim().ifBlank { title }
         val normalizedTarget = cleanTitle.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").trim()
         val targetWords = normalizedTarget.split(Regex("\\s+")).filter { it.length >= 2 }
-        val primaryArtist = artist.split(Regex("&|,|feat\\.|ft\\.| x ", RegexOption.IGNORE_CASE))
-            .firstOrNull().orEmpty().trim().lowercase()
+        val primaryArtist = ArtistNameSplitter.primaryArtist(artist).lowercase()
         val artistHints = buildList {
             if (primaryArtist.length >= 2) add(primaryArtist)
             Regex("\\(([^)]+)\\)|\\[([^]]+)]").findAll(title).forEach { match ->

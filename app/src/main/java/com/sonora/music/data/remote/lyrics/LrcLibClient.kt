@@ -2,6 +2,7 @@ package com.sonora.music.data.remote.lyrics
 
 import com.sonora.music.domain.model.LyricLine
 import com.sonora.music.domain.model.LyricsResult
+import com.sonora.music.util.ArtistNameSplitter
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.timeout
@@ -210,13 +211,8 @@ class LrcLibClient @Inject constructor(
             .trim()
     }
 
-    private fun extractPrimaryArtist(raw: String): String {
-        return raw
-            .split(Regex("""\s*(?:&|,|feat\.|ft\.| x |·|/)\s*""", RegexOption.IGNORE_CASE))
-            .firstOrNull()
-            .orEmpty()
-            .trim()
-    }
+    private fun extractPrimaryArtist(raw: String): String =
+        ArtistNameSplitter.primaryArtist(raw)
 
     private fun extractLatinSubTitle(raw: String): String? {
         val hasNonAscii = raw.any { it.code > 127 }

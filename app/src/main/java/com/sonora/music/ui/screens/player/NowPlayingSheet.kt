@@ -127,6 +127,7 @@ import com.sonora.music.ui.components.SquigglyProgressBar
 import com.sonora.music.ui.components.formatDurationMs
 import com.sonora.music.ui.theme.ArtworkColorExtractor
 import com.sonora.music.ui.theme.LocalSonoraSpacing
+import com.sonora.music.util.ArtistNameSplitter
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -1128,11 +1129,7 @@ private fun buildEffectiveArtists(
     if (singleResolved != null && singleResolved.name.equals(trimmed, ignoreCase = true)) {
         return resolved
     }
-    val parts = trimmed
-        .split(Regex("\\s*(?:,|&|\\bfeat\\.|\\bft\\.|\\bfeaturing\\b|\\bwith\\b|\\s+x\\s+)\\s*", RegexOption.IGNORE_CASE))
-        .map { it.trim() }
-        .filter { it.isNotBlank() && it != "..." }
-        .distinct()
+    val parts = ArtistNameSplitter.splitArtists(trimmed)
     if (parts.size > 1) {
         return parts.map { part ->
             val matched = resolved.firstOrNull { it.name.equals(part, ignoreCase = true) }
