@@ -10,6 +10,7 @@
     <img src="https://img.shields.io/badge/Kotlin-2.x-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
     <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
     <img src="https://img.shields.io/badge/Media3-ExoPlayer-FF6F00?style=for-the-badge" alt="Media3 ExoPlayer" />
+    <img src="https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge" alt="License: GPLv3" />
   </p>
 </div>
 
@@ -95,3 +96,9 @@
 # Build & install release APK to a connected device
 ./gradlew installRelease
 ```
+
+---
+
+## License
+
+Sonora is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for the full license text. Derivative works and redistributed versions must remain open source under GPLv3 and retain attribution to the original repository.
