@@ -60,6 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sonora.music.BuildConfig
 import com.sonora.music.R
 import com.sonora.music.data.local.LyricsStyle
 import com.sonora.music.data.local.ThemeMode
@@ -480,7 +481,7 @@ fun SettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = spacing.spaceSm))
                 SectionHeader("About")
                 ListItem(
-                    headlineContent = { Text("Sonora v1.0") },
+                    headlineContent = { Text("Sonora v${BuildConfig.VERSION_NAME}") },
                     supportingContent = {
                         Text(
                             "Studio Kharis • Open-source Material You music player.\n" +
