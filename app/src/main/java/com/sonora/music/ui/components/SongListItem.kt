@@ -1,8 +1,16 @@
 package com.sonora.music.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,10 +33,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -42,6 +56,7 @@ import com.sonora.music.domain.model.Song
 
 val LocalDownloadedSongIds = compositionLocalOf<Set<String>> { emptySet() }
 val LocalDownloadProgress = compositionLocalOf<Map<String, Float>> { emptyMap() }
+val LocalIsAudioPlaying = compositionLocalOf<Boolean> { true }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -50,14 +65,19 @@ fun SongListItem(
     isCurrentlyPlaying: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.medium,
+    tonalColor: Color = Color.Transparent,
+    highlightContainer: Boolean = true,
     onMoreClick: (() -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
-    val containerColor = if (isCurrentlyPlaying) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val useHighlightCard = isCurrentlyPlaying && highlightContainer
+    val containerColor = if (useHighlightCard) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        Color.Transparent
+        tonalColor
     }
     val titleColor = if (isCurrentlyPlaying) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -72,12 +92,15 @@ fun SongListItem(
 
     Surface(
         color = containerColor,
-        shape = MaterialTheme.shapes.medium,
+        shape = shape,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (isCurrentlyPlaying) 8.dp else 0.dp, vertical = 1.dp)
-            .clip(MaterialTheme.shapes.medium)
+            .padding(horizontal = if (useHighlightCard && tonalColor == Color.Transparent) 8.dp else 0.dp, vertical = 1.dp)
+            .expressivePressScale(interactionSource, pressedScale = 0.985f)
+            .clip(shape)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
                 onClick = onClick,
                 onLongClick = if (onMoreClick != null) {
                     {
@@ -93,7 +116,7 @@ fun SongListItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .padding(horizontal = if (isCurrentlyPlaying) 8.dp else 16.dp),
+                .padding(horizontal = if (useHighlightCard) 8.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -130,16 +153,16 @@ fun SongListItem(
                     }
 
                     if (isCurrentlyPlaying) {
+                        val isAudioPlaying = LocalIsAudioPlaying.current
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.45f)),
+                                .background(Color.Black.copy(alpha = 0.50f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.GraphicEq,
-                                contentDescription = "Sedang diputar",
-                                tint = Color.White,
+                            AnimatedWaveformBars(
+                                isPlaying = isAudioPlaying,
+                                color = Color.White,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -218,6 +241,53 @@ fun SongListItem(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedWaveformBars(
+    isPlaying: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "song_waveform")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * kotlin.math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "song_waveform_phase",
+    )
+
+    Canvas(modifier = modifier) {
+        val barCount = 4
+        val gap = size.width * 0.12f
+        val barWidth = (size.width - gap * (barCount - 1)) / barCount
+        val phases = floatArrayOf(0f, 1.4f, 2.7f, 0.8f)
+
+        for (i in 0 until barCount) {
+            val fraction = if (isPlaying) {
+                0.28f + 0.68f * ((kotlin.math.sin(phase + phases[i]) + 1f) * 0.5f)
+            } else {
+                when (i) {
+                    0 -> 0.35f
+                    1 -> 0.62f
+                    2 -> 0.45f
+                    else -> 0.28f
+                }
+            }
+            val barHeight = size.height * fraction
+            val left = i * (barWidth + gap)
+            val top = (size.height - barHeight) / 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+            )
         }
     }
 }

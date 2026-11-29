@@ -18,13 +18,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +55,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -55,8 +69,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +81,10 @@ import com.sonora.music.BuildConfig
 import com.sonora.music.R
 import com.sonora.music.data.local.LyricsStyle
 import com.sonora.music.data.local.ThemeMode
+import com.sonora.music.ui.components.ExpressiveFlowerShape
+import com.sonora.music.ui.components.ExpressiveSectionHeader
+import com.sonora.music.ui.components.expressiveConnectedShape
+import com.sonora.music.ui.components.expressiveSegmentedShape
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 import com.sonora.music.ui.theme.PastelPreset
 
@@ -123,7 +144,12 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -139,254 +165,382 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(bottom = spacing.space2xl),
+            contentPadding = PaddingValues(
+                start = spacing.spaceLg,
+                end = spacing.spaceLg,
+                top = spacing.spaceSm,
+                bottom = spacing.space2xl,
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.spaceLg),
         ) {
+            // 1. Tampilan & Tema
             item {
-                SectionHeader("Appearance")
-            }
-
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = spacing.spaceLg, vertical = spacing.spaceSm),
-                    verticalArrangement = Arrangement.spacedBy(spacing.spaceSm),
-                ) {
-                    Text("Mode Tema", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.spaceSm)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.themeMode == mode,
-                                onClick = { viewModel.setThemeMode(mode) },
-                                label = {
-                                    Text(
-                                        when (mode) {
-                                            ThemeMode.SYSTEM -> "System"
-                                            ThemeMode.LIGHT -> "Light"
-                                            ThemeMode.DARK -> "Dark"
-                                        },
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text("AMOLED Pure Black") },
-                    supportingContent = { Text("Latar hitam murni #000000 pada mode gelap") },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.amoledBlack,
-                            onCheckedChange = viewModel::setAmoledBlack,
-                        )
-                    },
-                )
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                item {
-                    ListItem(
-                        headlineContent = { Text("System Dynamic Color") },
-                        supportingContent = { Text("Ikuti palet wallpaper Android 12+") },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.systemDynamicColor,
-                                onCheckedChange = viewModel::setSystemDynamicColor,
-                            )
-                        },
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ExpressiveSectionHeader(
+                        title = "Tampilan",
+                        badge = "Material You",
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
-                }
-            }
+                    val appearanceRowsCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 6 else 5
+                    var rowIndex = 0
 
-            item {
-                ListItem(
-                    headlineContent = { Text("Now Playing Dynamic Color") },
-                    supportingContent = { Text("Ekstrak warna pastel dari cover album saat diputar") },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.artworkDynamicColor,
-                            onCheckedChange = viewModel::setArtworkDynamicColor,
-                        )
-                    },
-                )
-            }
-
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = spacing.spaceLg, vertical = spacing.spaceSm),
-                    verticalArrangement = Arrangement.spacedBy(spacing.spaceMd),
-                ) {
-                    Text("Preset Pastel", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd)) {
-                        PastelPreset.entries.forEach { preset ->
-                            val argb = preset.seedColor.toArgb().toLong() and 0xFFFFFFFFL
-                            val isSelected = settings.seedColorArgb == argb && !settings.systemDynamicColor
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(preset.seedColor)
-                                    .border(
-                                        width = if (isSelected) 3.dp else 1.dp,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        shape = CircleShape,
-                                    )
-                                    .clickable {
-                                        viewModel.setSystemDynamicColor(false)
-                                        viewModel.setSeedColor(argb)
-                                    },
-                                contentAlignment = Alignment.Center,
+                    Surface(
+                        shape = expressiveSegmentedShape(rowIndex++, appearanceRowsCount),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = preset.displayName,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                SettingsIconBadge(
+                                    icon = Icons.Filled.DarkMode,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = "Mode Tema",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                ThemeMode.entries.forEachIndexed { idx, mode ->
+                                    val selected = settings.themeMode == mode
+                                    Surface(
+                                        shape = expressiveConnectedShape(idx, ThemeMode.entries.size),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(expressiveConnectedShape(idx, ThemeMode.entries.size))
+                                            .clickable { viewModel.setThemeMode(mode) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = when (mode) {
+                                                    ThemeMode.SYSTEM -> "System"
+                                                    ThemeMode.LIGHT -> "Light"
+                                                    ThemeMode.DARK -> "Dark"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.spaceSm),
-                    ) {
-                        OutlinedTextField(
-                            value = hexInput,
-                            onValueChange = { hexInput = it },
-                            label = { Text("Custom Seed HEX") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = {
-                                val parsed = parseHexColorOrNull(hexInput)
-                                if (parsed != null) {
-                                    viewModel.setSystemDynamicColor(false)
-                                    viewModel.setSeedColor(parsed)
-                                }
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.Contrast,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "AMOLED Pure Black",
+                        subtitle = "Latar hitam murni #000000 pada mode gelap",
+                        shape = expressiveSegmentedShape(rowIndex++, appearanceRowsCount),
+                        trailing = {
+                            SonoraExpressiveSwitch(
+                                checked = settings.amoledBlack,
+                                onCheckedChange = viewModel::setAmoledBlack,
+                            )
+                        },
+                    )
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        SettingsSegmentedRow(
+                            icon = Icons.Filled.Palette,
+                            iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                            iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            title = "System Dynamic Color",
+                            subtitle = "Ikuti palet wallpaper Android 12+",
+                            shape = expressiveSegmentedShape(rowIndex++, appearanceRowsCount),
+                            trailing = {
+                                SonoraExpressiveSwitch(
+                                    checked = settings.systemDynamicColor,
+                                    onCheckedChange = viewModel::setSystemDynamicColor,
+                                )
                             },
+                        )
+                    }
+
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.AutoAwesome,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = "Now Playing Dynamic Color",
+                        subtitle = "Ekstrak warna pastel dari cover album saat diputar",
+                        shape = expressiveSegmentedShape(rowIndex++, appearanceRowsCount),
+                        trailing = {
+                            SonoraExpressiveSwitch(
+                                checked = settings.artworkDynamicColor,
+                                onCheckedChange = viewModel::setArtworkDynamicColor,
+                            )
+                        },
+                    )
+
+                    Surface(
+                        shape = expressiveSegmentedShape(rowIndex++, appearanceRowsCount),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text("Terapkan")
+                            Text(
+                                text = "Preset Pastel & Seed HEX",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd)) {
+                                PastelPreset.entries.forEach { preset ->
+                                    val argb = preset.seedColor.toArgb().toLong() and 0xFFFFFFFFL
+                                    val isSelected = settings.seedColorArgb == argb && !settings.systemDynamicColor
+                                    val swatchShape = if (isSelected) {
+                                        remember { ExpressiveFlowerShape(petals = 10) }
+                                    } else {
+                                        CircleShape
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(swatchShape)
+                                            .background(preset.seedColor)
+                                            .border(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                },
+                                                shape = swatchShape,
+                                            )
+                                            .clickable {
+                                                viewModel.setSystemDynamicColor(false)
+                                                viewModel.setSeedColor(argb)
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = preset.displayName,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.spaceSm),
+                            ) {
+                                OutlinedTextField(
+                                    value = hexInput,
+                                    onValueChange = { hexInput = it },
+                                    label = { Text("Custom Seed HEX") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        val parsed = parseHexColorOrNull(hexInput)
+                                        if (parsed != null) {
+                                            viewModel.setSystemDynamicColor(false)
+                                            viewModel.setSeedColor(parsed)
+                                        }
+                                    },
+                                ) {
+                                    Text("Terapkan")
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = expressiveSegmentedShape(rowIndex, appearanceRowsCount),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Filled.Lyrics,
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                Text(
+                                    text = "Gaya Lirik",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                LyricsStyle.entries.forEachIndexed { idx, style ->
+                                    val selected = settings.lyricsStyle == style
+                                    Surface(
+                                        shape = expressiveConnectedShape(idx, LyricsStyle.entries.size),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.tertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(expressiveConnectedShape(idx, LyricsStyle.entries.size))
+                                            .clickable { viewModel.setLyricsStyle(style) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                                        ) {
+                                            Text(
+                                                text = when (style) {
+                                                    LyricsStyle.CLASSIC -> "Classic"
+                                                    LyricsStyle.APPLE_MUSIC -> "Apple Music"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
+            // 2. Analitik & Cache
             item {
-                Column(
-                    modifier = Modifier.padding(horizontal = spacing.spaceLg, vertical = spacing.spaceSm),
-                    verticalArrangement = Arrangement.spacedBy(spacing.spaceSm),
-                ) {
-                    Text("Gaya Lirik", style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.spaceSm)) {
-                        LyricsStyle.entries.forEach { style ->
-                            FilterChip(
-                                selected = settings.lyricsStyle == style,
-                                onClick = { viewModel.setLyricsStyle(style) },
-                                label = {
-                                    Text(
-                                        when (style) {
-                                            LyricsStyle.CLASSIC -> "Classic"
-                                            LyricsStyle.APPLE_MUSIC -> "Apple Music (Progress)"
-                                        },
-                                    )
-                                },
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ExpressiveSectionHeader(
+                        title = "Analitik & Cache",
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.Analytics,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = "Aktifkan Analitik",
+                        subtitle = "Catat statistik waktu dengar, lagu & artis teratas secara lokal",
+                        shape = expressiveSegmentedShape(0, 3),
+                        trailing = {
+                            SonoraExpressiveSwitch(
+                                checked = settings.analyticsEnabled,
+                                onCheckedChange = viewModel::setAnalyticsEnabled,
+                            )
+                        },
+                    )
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.DeleteSweep,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "Reset Data Analitik",
+                        subtitle = "Hapus seluruh riwayat statistik mendengarkan",
+                        shape = expressiveSegmentedShape(1, 3),
+                        trailing = {
+                            TextButton(onClick = viewModel::clearAnalyticsData) {
+                                Text("Reset")
+                            }
+                        },
+                    )
+                    Surface(
+                        shape = expressiveSegmentedShape(2, 3),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Filled.Storage,
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                Text(
+                                    text = "Batas Smart Cache: ${settings.maxCacheSizeMb} MB",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                            Slider(
+                                value = settings.maxCacheSizeMb.toFloat(),
+                                onValueChange = { viewModel.setMaxCacheSizeMb(it.toInt()) },
+                                valueRange = 100f..2048f,
                             )
                         }
                     }
                 }
             }
 
+            // 3. Akun & Diagnostik
             item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = spacing.spaceSm))
-                SectionHeader("Analitik Mendengarkan")
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text("Aktifkan Analitik") },
-                    supportingContent = { Text("Catat statistik waktu dengar, lagu & artis teratas secara lokal") },
-                    trailingContent = {
-                        Switch(
-                            checked = settings.analyticsEnabled,
-                            onCheckedChange = viewModel::setAnalyticsEnabled,
-                        )
-                    },
-                )
-            }
-
-            item {
-                ListItem(
-                    headlineContent = { Text("Reset Data Analitik") },
-                    supportingContent = { Text("Hapus seluruh riwayat statistik mendengarkan") },
-                    trailingContent = {
-                        TextButton(onClick = viewModel::clearAnalyticsData) {
-                            Text("Reset")
-                        }
-                    },
-                )
-            }
-
-            item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = spacing.spaceSm))
-                SectionHeader("Storage & Cache")
-            }
-
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = spacing.spaceLg, vertical = spacing.spaceSm),
-                ) {
-                    Text(
-                        text = "Batas Smart Cache: ${settings.maxCacheSizeMb} MB",
-                        style = MaterialTheme.typography.titleSmall,
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ExpressiveSectionHeader(
+                        title = "Akun & Diagnostik",
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    Slider(
-                        value = settings.maxCacheSizeMb.toFloat(),
-                        onValueChange = { viewModel.setMaxCacheSizeMb(it.toInt()) },
-                        valueRange = 100f..2048f,
-                    )
-                }
-            }
-
-            item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = spacing.spaceSm))
-                SectionHeader("Accounts & Diagnostics")
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.spaceLg, vertical = spacing.spaceXs),
-                    verticalArrangement = Arrangement.spacedBy(spacing.spaceSm),
-                ) {
-                    // YouTube Music Account Card
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = expressiveSegmentedShape(0, 3),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(spacing.spaceLg),
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_youtube_music),
                                 contentDescription = "YouTube Music",
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(40.dp),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "YouTube Music",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 Text(
                                     text = if (hasGoogleSession) {
@@ -410,28 +564,27 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Spotify Account Card
                     Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = expressiveSegmentedShape(1, 3),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(spacing.spaceLg),
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_spotify),
                                 contentDescription = "Spotify",
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(40.dp),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Spotify",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 )
                                 Text(
                                     text = if (hasSpotifySession) {
@@ -445,50 +598,108 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.BugReport,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "Log Diagnostik Lokal",
+                        subtitle = "Token & cookie otomatis disaring (redacted)",
+                        shape = expressiveSegmentedShape(2, 3),
+                        onClick = { showLogsDialog = true },
+                    )
                 }
-
-                ListItem(
-                    headlineContent = { Text("Log Diagnostik Lokal") },
-                    supportingContent = { Text("Token & cookie otomatis disaring (redacted)") },
-                    modifier = Modifier.clickable { showLogsDialog = true },
-                )
             }
 
+            // 4. Backup & Pulihkan
             item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = spacing.spaceSm))
-                SectionHeader("Backup & Pulihkan")
-                ListItem(
-                    headlineContent = { Text("Buat Backup") },
-                    supportingContent = {
-                        Text("Simpan playlist, lagu disukai, riwayat & tema (tanpa sesi login)")
-                    },
-                    modifier = Modifier.clickable {
-                        exportBackupLauncher.launch("sonora-backup.sonora")
-                    },
-                )
-                ListItem(
-                    headlineContent = { Text("Pulihkan Backup") },
-                    supportingContent = {
-                        Text("Kembalikan playlist lokal, riwayat & pengaturan dari file .sonora")
-                    },
-                    modifier = Modifier.clickable {
-                        restoreBackupLauncher.launch(arrayOf("*/*"))
-                    },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ExpressiveSectionHeader(
+                        title = "Backup & Pulihkan",
+                        badge = ".sonora",
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.Backup,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = "Buat Backup",
+                        subtitle = "Simpan playlist, lagu disukai, riwayat & tema (tanpa sesi login)",
+                        shape = expressiveSegmentedShape(0, 2),
+                        onClick = { exportBackupLauncher.launch("sonora-backup.sonora") },
+                    )
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.Restore,
+                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        title = "Pulihkan Backup",
+                        subtitle = "Kembalikan playlist lokal, riwayat & pengaturan dari file .sonora",
+                        shape = expressiveSegmentedShape(1, 2),
+                        onClick = { restoreBackupLauncher.launch(arrayOf("*/*")) },
+                    )
+                }
             }
 
+            // 5. About Hero Card
             item {
-                HorizontalDivider(modifier = Modifier.padding(vertical = spacing.spaceSm))
-                SectionHeader("About")
-                ListItem(
-                    headlineContent = { Text("Sonora v${BuildConfig.VERSION_NAME}") },
-                    supportingContent = {
-                        Text(
-                            "Studio Kharis • Open-source Material You music player.\n" +
-                                "Sonora tidak berafiliasi dengan Google LLC, YouTube Music, maupun Spotify AB.",
-                        )
-                    },
-                )
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Surface(
+                            shape = remember { ExpressiveFlowerShape(petals = 10) },
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.sonora_logo),
+                                    contentDescription = "Sonora",
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Sonora v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                ) {
+                                    Text(
+                                        text = "GPLv3",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Studio Kharis • Open-source Material You music player. Sonora tidak berafiliasi dengan Google LLC, YouTube Music, maupun Spotify AB.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -510,6 +721,102 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+@Composable
+private fun SettingsIconBadge(
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        modifier = Modifier.size(38.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSegmentedRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    shape: Shape,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .let { mod -> if (onClick != null) mod.clickable(onClick = onClick) else mod },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsIconBadge(
+                icon = icon,
+                containerColor = iconBg,
+                contentColor = iconTint,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (trailing != null) {
+                trailing()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SonoraExpressiveSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        thumbContent = if (checked) {
+            {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                )
+            }
+        } else {
+            null
+        },
+    )
 }
 
 @Composable

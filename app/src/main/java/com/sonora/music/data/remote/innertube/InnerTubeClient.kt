@@ -56,10 +56,13 @@ class InnerTubeClient @Inject constructor(
     }
 
     private data class CachedStream(val info: StreamInfo, val expiresAtMs: Long)
+    private data class CachedFormats(val formats: List<AudioFormatOption>, val expiresAtMs: Long)
     private data class CachedVideoUrl(val url: String, val expiresAtMs: Long)
 
     private val streamCache = ConcurrentHashMap<String, CachedStream>()
     private val inFlightStreams = ConcurrentHashMap<String, Deferred<StreamInfo>>()
+    private val audioFormatsCache = ConcurrentHashMap<String, CachedFormats>()
+    private val inFlightFormats = ConcurrentHashMap<String, Deferred<List<AudioFormatOption>>>()
     private val videoUrlCache = ConcurrentHashMap<String, CachedVideoUrl>()
 
     companion object {
@@ -181,6 +184,13 @@ class InnerTubeClient @Inject constructor(
                     val resolvedUrl = bestAudio.content
                     val mime = bestAudio.format?.mimeType ?: "audio/mp4"
                     SonoraLogger.log("NewPipe", "Resolved $videoId (${bestAudio.averageBitrate} kbps, $mime)")
+                    val formats = mapAudioFormatOptions(extractor.audioStreams)
+                    if (formats.isNotEmpty()) {
+                        audioFormatsCache[videoId] = CachedFormats(
+                            formats = formats,
+                            expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
+                        )
+                    }
                     StreamInfo(
                         videoId = videoId,
                         url = resolvedUrl,
@@ -208,31 +218,64 @@ class InnerTubeClient @Inject constructor(
     }
 
     suspend fun getAvailableAudioFormats(videoId: String): List<AudioFormatOption> = withContext(Dispatchers.IO) {
-        withRetry {
-            check(newPipeInitialized)
-            val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
-            extractor.fetchPage()
-            extractor.audioStreams
-                .filter { !it.content.isNullOrBlank() }
-                .map { stream ->
-                    val mime = stream.format?.mimeType ?: "audio/mp4"
-                    val isWebm = mime.contains("webm", ignoreCase = true) ||
-                        mime.contains("opus", ignoreCase = true)
-                    AudioFormatOption(
-                        url = stream.content,
-                        mimeType = mime,
-                        codecLabel = if (isWebm) "WEBM (Opus)" else "M4A (AAC)",
-                        extension = if (isWebm) "webm" else "m4a",
-                        bitrateKbps = stream.averageBitrate.coerceAtLeast(32),
-                    )
+        val now = System.currentTimeMillis()
+        audioFormatsCache[videoId]?.takeIf { it.expiresAtMs > now }?.let { return@withContext it.formats }
+
+        inFlightFormats[videoId]?.let { existing ->
+            return@withContext existing.await()
+        }
+
+        coroutineScope {
+            val deferred = async {
+                withRetry {
+                    check(newPipeInitialized)
+                    val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
+                    extractor.fetchPage()
+                    mapAudioFormatOptions(extractor.audioStreams).also { formats ->
+                        if (formats.isNotEmpty()) {
+                            audioFormatsCache[videoId] = CachedFormats(
+                                formats = formats,
+                                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
+                            )
+                        }
+                    }
                 }
-                .distinctBy { it.extension to it.bitrateKbps }
-                .sortedWith(
-                    compareByDescending<AudioFormatOption> { it.bitrateKbps }
-                        .thenBy { if (it.extension == "m4a") 0 else 1 },
-                )
+            }
+            val prior = inFlightFormats.putIfAbsent(videoId, deferred)
+            if (prior != null) {
+                deferred.cancel()
+                return@coroutineScope prior.await()
+            }
+            try {
+                deferred.await()
+            } finally {
+                inFlightFormats.remove(videoId, deferred)
+            }
         }
     }
+
+    private fun mapAudioFormatOptions(
+        streams: List<org.schabi.newpipe.extractor.stream.AudioStream>,
+    ): List<AudioFormatOption> =
+        streams
+            .filter { !it.content.isNullOrBlank() }
+            .map { stream ->
+                val mime = stream.format?.mimeType ?: "audio/mp4"
+                val isWebm = mime.contains("webm", ignoreCase = true) ||
+                    mime.contains("opus", ignoreCase = true)
+                AudioFormatOption(
+                    url = stream.content,
+                    mimeType = mime,
+                    codecLabel = if (isWebm) "WEBM (Opus)" else "M4A (AAC)",
+                    extension = if (isWebm) "webm" else "m4a",
+                    bitrateKbps = stream.averageBitrate.coerceAtLeast(32),
+                )
+            }
+            .distinctBy { it.extension to it.bitrateKbps }
+            .sortedWith(
+                compareByDescending<AudioFormatOption> { it.bitrateKbps }
+                    .thenBy { if (it.extension == "m4a") 0 else 1 },
+            )
 
     suspend fun resolveVideoStreamUrl(videoId: String): String = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()

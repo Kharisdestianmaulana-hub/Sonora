@@ -50,8 +50,12 @@ class NowPlayingViewModel @Inject constructor(
         .map { list -> list.map { it.videoId }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    val downloadedVideoIds: StateFlow<Set<String>> = repository.observeDownloadedSongs()
-        .map { list -> list.map { it.videoId }.toSet() }
+    private val downloadedSongsById: StateFlow<Map<String, Song>> = repository.observeDownloadedSongs()
+        .map { list -> list.associateBy { it.videoId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val downloadedVideoIds: StateFlow<Set<String>> = downloadedSongsById
+        .map { it.keys }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     val downloadingIds: StateFlow<Set<String>> = downloadManager.downloadingIds
@@ -156,17 +160,29 @@ class NowPlayingViewModel @Inject constructor(
     }
 
     fun toggleDownload(song: Song, currentlyDownloaded: Boolean) {
-        if (currentlyDownloaded) {
-            viewModelScope.launch {
-                downloadManager.removeDownload(song.videoId)
-            }
-        } else {
-            openDownloadFormatPicker(song)
+        openDownloadFormatPicker(song)
+    }
+
+    fun removeDownload(song: Song) {
+        _downloadFormatState.value = DownloadFormatUiState()
+        viewModelScope.launch {
+            downloadManager.removeDownload(song.videoId)
         }
     }
 
     fun openDownloadFormatPicker(song: Song) {
-        _downloadFormatState.value = DownloadFormatUiState(song = song, isLoading = true)
+        val localPath = downloadedSongsById.value[song.videoId]?.localFilePath.orEmpty()
+        val downloadedExt = when {
+            localPath.contains(".m4a", ignoreCase = true) -> "m4a"
+            localPath.contains(".opus", ignoreCase = true) -> "opus"
+            localPath.contains(".webm", ignoreCase = true) -> "webm"
+            else -> null
+        }
+        _downloadFormatState.value = DownloadFormatUiState(
+            song = song,
+            isLoading = true,
+            downloadedExtension = downloadedExt,
+        )
         viewModelScope.launch {
             downloadManager.getAvailableFormats(song.videoId)
                 .onSuccess { formats ->

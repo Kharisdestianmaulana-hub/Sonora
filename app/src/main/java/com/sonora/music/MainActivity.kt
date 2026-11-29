@@ -1,11 +1,14 @@
 package com.sonora.music
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,18 +20,24 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
@@ -40,13 +49,12 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -73,9 +82,12 @@ import com.sonora.music.data.local.ThemeMode
 import com.sonora.music.data.local.UserSettings
 import com.sonora.music.data.local.dao.SonoraDao
 import com.sonora.music.player.PlayerConnection
+import com.sonora.music.player.SonoraPlaybackService
 import com.sonora.music.ui.components.FloatingMiniPlayer
 import com.sonora.music.ui.components.LocalDownloadProgress
 import com.sonora.music.ui.components.LocalDownloadedSongIds
+import com.sonora.music.ui.components.LocalIsAudioPlaying
+import com.sonora.music.ui.components.expressivePressScale
 import kotlinx.coroutines.flow.map
 import com.sonora.music.ui.screens.analytics.AnalyticsScreen
 import com.sonora.music.ui.screens.detail.ArtistDetailScreen
@@ -111,8 +123,21 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var sonoraDao: SonoraDao
 
+    private var openNowPlayingSignal by mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(SonoraPlaybackService.EXTRA_OPEN_NOW_PLAYING, false)) {
+            openNowPlayingSignal++
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(SonoraPlaybackService.EXTRA_OPEN_NOW_PLAYING, false) == true) {
+            openNowPlayingSignal++
+        }
         enableEdgeToEdge()
         setContent {
             val loadedSettings by settingsDataStore.settingsFlow.collectAsStateWithLifecycle(
@@ -122,6 +147,7 @@ class MainActivity : ComponentActivity() {
                 sonoraDao.observeDownloadedSongs().map { list -> list.mapTo(HashSet()) { it.videoId } }
             }.collectAsStateWithLifecycle(initialValue = emptySet())
             val downloadProgress by offlineDownloadManager.downloadProgress.collectAsStateWithLifecycle()
+            val playbackState by playerConnection.state.collectAsStateWithLifecycle()
             val settings = loadedSettings ?: UserSettings()
             val isDark = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -138,11 +164,13 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalDownloadedSongIds provides downloadedIds,
                     LocalDownloadProgress provides downloadProgress,
+                    LocalIsAudioPlaying provides playbackState.isPlaying,
                 ) {
                     SonoraAppShell(
                         playerConnection = playerConnection,
                         analyticsEnabled = settings.analyticsEnabled,
                         showOnboarding = loadedSettings != null && !settings.hasCompletedOnboarding,
+                        openNowPlayingSignal = openNowPlayingSignal,
                         onCompleteOnboarding = {
                             scope.launch {
                                 settingsDataStore.setOnboardingCompleted(true)
@@ -162,11 +190,13 @@ private enum class TopLevelTab(val label: String) {
     LIBRARY("Library"),
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun SonoraAppShell(
     playerConnection: PlayerConnection,
     analyticsEnabled: Boolean,
     showOnboarding: Boolean,
+    openNowPlayingSignal: Int,
     onCompleteOnboarding: () -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(TopLevelTab.HOME) }
@@ -189,6 +219,11 @@ private fun SonoraAppShell(
     var activeArtistTarget by remember { mutableStateOf<String?>(null) }
     var showNowPlaying by remember { mutableStateOf(false) }
     val playbackState by playerConnection.state.collectAsStateWithLifecycle()
+    LaunchedEffect(openNowPlayingSignal) {
+        if (openNowPlayingSignal > 0 && playbackState.currentSong != null) {
+            showNowPlaying = true
+        }
+    }
     val homeViewModel: HomeViewModel = hiltViewModel()
     val searchViewModel: SearchViewModel = hiltViewModel()
     val libraryViewModel: LibraryViewModel = hiltViewModel()
@@ -216,7 +251,9 @@ private fun SonoraAppShell(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+        val sharedTransitionScope = this
+        Box(modifier = Modifier.fillMaxSize()) {
         if (showYouTubeLogin) {
             YouTubeLoginScreen(
                 onLoginSuccess = { cookie ->
@@ -240,25 +277,84 @@ private fun SonoraAppShell(
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (!isImeVisible) {
-                        NavigationBar {
-                            visibleTabs.forEach { tab ->
-                                val selected = selectedTab == tab
-                                val icon = when (tab) {
-                                    TopLevelTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                    TopLevelTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
-                                    TopLevelTab.ANALYTICS -> if (selected) Icons.Filled.BarChart else Icons.Outlined.BarChart
-                                    TopLevelTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                tonalElevation = 6.dp,
+                                shadowElevation = 8.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    visibleTabs.forEach { tab ->
+                                        val selected = selectedTab == tab
+                                        val icon = when (tab) {
+                                            TopLevelTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                                            TopLevelTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
+                                            TopLevelTab.ANALYTICS -> if (selected) Icons.Filled.BarChart else Icons.Outlined.BarChart
+                                            TopLevelTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
+                                        }
+                                        val interactionSource = remember { MutableInteractionSource() }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .expressivePressScale(interactionSource, pressedScale = 0.94f)
+                                                .clip(CircleShape)
+                                                .clickable(
+                                                    interactionSource = interactionSource,
+                                                    indication = null,
+                                                ) {
+                                                    activeBrowseId = null
+                                                    activeArtistTarget = null
+                                                    selectedTab = tab
+                                                },
+                                        ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = icon,
+                                                    contentDescription = tab.label,
+                                                    tint = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                                Text(
+                                                    text = tab.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        activeBrowseId = null
-                                        activeArtistTarget = null
-                                        selectedTab = tab
-                                    },
-                                    icon = { Icon(imageVector = icon, contentDescription = tab.label) },
-                                    label = { Text(text = tab.label) },
-                                )
                             }
                         }
                     }
@@ -350,21 +446,30 @@ private fun SonoraAppShell(
                         }
                     }
 
-                    if (currentSong != null) {
-                        FloatingMiniPlayer(
-                            song = currentSong,
-                            isPlaying = playbackState.isPlaying,
-                            positionMsFlow = playerConnection.positionMs,
-                            durationMs = playbackState.durationMs,
-                            onTogglePlayPause = playerConnection::togglePlayPause,
-                            onSkipNext = playerConnection::skipNext,
-                            onSkipPrevious = playerConnection::skipPrevious,
-                            onDismiss = playerConnection::stopAndClear,
-                            onClick = { showNowPlaying = true },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 8.dp),
-                        )
+                    AnimatedVisibility(
+                        visible = currentSong != null && !showNowPlaying,
+                        enter = fadeIn(animationSpec = tween(durationMillis = 200)),
+                        exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp),
+                    ) {
+                        val miniSong = currentSong
+                        if (miniSong != null) {
+                            FloatingMiniPlayer(
+                                song = miniSong,
+                                isPlaying = playbackState.isPlaying,
+                                positionMsFlow = playerConnection.positionMs,
+                                durationMs = playbackState.durationMs,
+                                onTogglePlayPause = playerConnection::togglePlayPause,
+                                onSkipNext = playerConnection::skipNext,
+                                onSkipPrevious = playerConnection::skipPrevious,
+                                onDismiss = playerConnection::stopAndClear,
+                                onClick = { showNowPlaying = true },
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = this@AnimatedVisibility,
+                            )
+                        }
                     }
                 }
             }
@@ -372,22 +477,27 @@ private fun SonoraAppShell(
 
         AnimatedVisibility(
             visible = showNowPlaying && playbackState.currentSong != null,
-            enter = slideInVertically(
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                initialOffsetY = { it },
-            ),
-            exit = slideOutVertically(
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                targetOffsetY = { it },
-            ),
+            enter = fadeIn(animationSpec = tween(durationMillis = 240)) +
+                slideInVertically(
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                    initialOffsetY = { it / 8 },
+                ),
+            exit = fadeOut(animationSpec = tween(durationMillis = 220)) +
+                slideOutVertically(
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    targetOffsetY = { it / 8 },
+                ),
         ) {
             NowPlayingScreen(
                 onCollapse = { showNowPlaying = false },
                 onArtistClick = { artistName -> activeArtistTarget = artistName },
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = this@AnimatedVisibility,
             )
         }
 
         SonoraSplashOverlay()
+    }
     }
 }
 

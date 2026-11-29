@@ -55,8 +55,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.sonora.music.domain.model.Song
+import com.sonora.music.ui.components.ExpressiveLoadingIndicator
+import com.sonora.music.ui.components.ExpressiveSectionHeader
 import com.sonora.music.ui.components.SongListItem
 import com.sonora.music.ui.components.SongOptionsHost
+import com.sonora.music.ui.components.expressiveSegmentedShape
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,7 +119,7 @@ fun BrowseDetailScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingIndicator(size = 54.dp)
                 }
             }
 
@@ -161,17 +164,40 @@ fun BrowseDetailScreen(
                         )
                     }
 
+                    if (detail.songs.isNotEmpty()) {
+                        item(key = "songs_section_header") {
+                            ExpressiveSectionHeader(
+                                title = "Daftar Lagu",
+                                badge = "${detail.songs.size} lagu",
+                                modifier = Modifier.padding(
+                                    start = spacing.spaceLg,
+                                    end = spacing.spaceLg,
+                                    top = spacing.spaceMd,
+                                    bottom = spacing.spaceSm,
+                                ),
+                            )
+                        }
+                    }
+
                     itemsIndexed(
                         items = detail.songs,
                         key = { index, song -> "${index}_${song.videoId}" },
                         contentType = { _, _ -> "song" },
                     ) { index, song ->
-                        SongListItem(
-                            song = song,
-                            isCurrentlyPlaying = song.videoId == playbackState.currentSong?.videoId,
-                            onClick = { viewModel.playSong(index) },
-                            onMoreClick = { optionsSong = song },
-                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = spacing.spaceLg)
+                                .padding(bottom = 3.dp),
+                        ) {
+                            SongListItem(
+                                song = song,
+                                isCurrentlyPlaying = song.videoId == playbackState.currentSong?.videoId,
+                                shape = expressiveSegmentedShape(index, detail.songs.size),
+                                tonalColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = { viewModel.playSong(index) },
+                                onMoreClick = { optionsSong = song },
+                            )
+                        }
                     }
 
                     if (uiState.isLoadingMore) {
@@ -182,7 +208,7 @@ fun BrowseDetailScreen(
                                     .padding(spacing.spaceLg),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                ExpressiveLoadingIndicator(size = 36.dp)
                             }
                         }
                     }

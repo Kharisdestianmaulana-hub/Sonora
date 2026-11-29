@@ -1,6 +1,7 @@
 package com.sonora.music.data.remote.lyrics
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,5 +31,14 @@ class LrcParserTest {
     @Test
     fun parse_returnsEmptyListForBlankContent() {
         assertTrue(LrcParser.parse("   \n  ").isEmpty())
+    }
+
+    @Test
+    fun hasNonLatinLetters_detectsCjkAndIgnoresAccentedLatin() {
+        assertTrue(LrcLibClient.hasNonLatinLetters("첫 눈"))
+        assertTrue(LrcLibClient.hasNonLatinLetters("夜に駆ける"))
+        assertTrue(LrcLibClient.hasNonLatinLetters("太阳雨"))
+        assertFalse(LrcLibClient.hasNonLatinLetters("The First Snow"))
+        assertFalse(LrcLibClient.hasNonLatinLetters("Café Déjà Vu"))
     }
 }

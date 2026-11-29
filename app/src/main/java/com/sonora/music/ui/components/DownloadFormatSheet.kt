@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,6 +42,7 @@ data class DownloadFormatUiState(
     val song: Song? = null,
     val isLoading: Boolean = false,
     val formats: List<AudioFormatOption> = emptyList(),
+    val downloadedExtension: String? = null,
     val error: String? = null,
 )
 
@@ -50,6 +55,10 @@ fun DownloadFormatSheet(
     errorMessage: String?,
     onSelectFormat: (AudioFormatOption) -> Unit,
     onDismiss: () -> Unit,
+    isDownloaded: Boolean = false,
+    downloadedExtension: String? = null,
+    onRemoveDownload: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
     val spacing = LocalSonoraSpacing.current
 
@@ -89,12 +98,31 @@ fun DownloadFormatSheet(
                 }
 
                 errorMessage != null -> {
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(vertical = 12.dp),
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        if (onRetry != null) {
+                            Button(onClick = onRetry) {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Coba Lagi",
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
                 formats.isEmpty() -> {
@@ -121,9 +149,21 @@ fun DownloadFormatSheet(
                                 "Kualitas Opus jernih & hemat ukuran"
                             }
 
+                            val isThisFormatDownloaded = isDownloaded && when {
+                                downloadedExtension == null -> false
+                                downloadedExtension.equals(option.extension, ignoreCase = true) -> true
+                                downloadedExtension.equals("opus", ignoreCase = true) &&
+                                    option.extension.equals("webm", ignoreCase = true) -> true
+                                else -> false
+                            }
+
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                color = if (isThisFormatDownloaded) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
@@ -158,20 +198,58 @@ fun DownloadFormatSheet(
                                             ),
                                         )
                                         Text(
-                                            text = note,
+                                            text = if (isThisFormatDownloaded) "Sudah terunduh di perangkat" else note,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (isThisFormatDownloaded) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                         )
                                     }
                                     Icon(
-                                        imageVector = Icons.Filled.Download,
-                                        contentDescription = "Unduh",
+                                        imageVector = if (isThisFormatDownloaded) {
+                                            Icons.Filled.CheckCircle
+                                        } else {
+                                            Icons.Filled.Download
+                                        },
+                                        contentDescription = if (isThisFormatDownloaded) "Terunduh" else "Unduh",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                             }
                         }
+                    }
+                }
+            }
+            if (isDownloaded && onRemoveDownload != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = onRemoveDownload),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Hapus Unduhan Luring",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
                     }
                 }
             }

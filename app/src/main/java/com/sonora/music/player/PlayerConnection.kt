@@ -212,12 +212,19 @@ class PlayerConnection @Inject constructor(
     private fun startPositionPolling() {
         if (positionJob?.isActive == true) return
         positionJob = scope.launch {
+            var lastPersistAtMs = 0L
             while (isActive) {
                 val mc = controller ?: break
-                _positionMs.value = mc.currentPosition.coerceAtLeast(0L)
+                val pos = mc.currentPosition.coerceAtLeast(0L)
+                _positionMs.value = pos
                 val dur = mc.duration
                 if (dur > 0L && _state.value.durationMs != dur) {
                     _state.update { it.copy(durationMs = dur) }
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (mc.isPlaying && now - lastPersistAtMs >= 3_000L) {
+                    lastPersistAtMs = now
+                    persistLastPlayback(mc)
                 }
                 delay(80L)
             }
@@ -388,6 +395,7 @@ class PlayerConnection @Inject constructor(
         val clamped = positionMs.coerceAtLeast(0L)
         mc.seekTo(clamped)
         _positionMs.value = clamped
+        persistLastPlayback(mc)
     }
 
     fun skipNext() {

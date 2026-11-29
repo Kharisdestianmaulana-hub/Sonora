@@ -1,5 +1,6 @@
 package com.sonora.music.player
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -26,6 +27,7 @@ import coil3.toBitmap
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import com.sonora.music.MainActivity
 import com.sonora.music.R
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -125,7 +127,19 @@ class SonoraPlaybackService : MediaSessionService() {
             }
         }
 
+        val sessionActivityIntent = Intent(this, MainActivity::class.java).apply {
+            putExtra(EXTRA_OPEN_NOW_PLAYING, true)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val sessionActivityPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            sessionActivityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivityPendingIntent)
             .setCallback(callback)
             .setBitmapLoader(coilBitmapLoader)
             .build()
@@ -162,5 +176,6 @@ class SonoraPlaybackService : MediaSessionService() {
     companion object {
         const val CMD_SET_SKIP_SILENCE = "com.sonora.music.CMD_SET_SKIP_SILENCE"
         const val ARG_ENABLED = "enabled"
+        const val EXTRA_OPEN_NOW_PLAYING = "com.sonora.music.EXTRA_OPEN_NOW_PLAYING"
     }
 }

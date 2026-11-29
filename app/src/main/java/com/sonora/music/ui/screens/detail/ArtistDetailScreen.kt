@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -58,8 +60,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.sonora.music.domain.model.Song
 import com.sonora.music.ui.components.EmptyStateView
+import com.sonora.music.ui.components.ExpressiveLoadingIndicator
+import com.sonora.music.ui.components.ExpressiveSectionHeader
 import com.sonora.music.ui.components.SongListItem
 import com.sonora.music.ui.components.SongOptionsHost
+import com.sonora.music.ui.components.expressiveSegmentedShape
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,7 +110,7 @@ fun ArtistDetailScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingIndicator(size = 54.dp)
                 }
             }
 
@@ -143,12 +148,14 @@ fun ArtistDetailScreen(
 
                     if (detail.topSongs.isNotEmpty()) {
                         item(key = "songs_header") {
-                            Text(
-                                text = "Lagu Populer",
-                                style = MaterialTheme.typography.titleMedium,
+                            ExpressiveSectionHeader(
+                                title = "Lagu Populer",
+                                badge = "${detail.topSongs.size} lagu",
                                 modifier = Modifier.padding(
-                                    horizontal = spacing.spaceLg,
-                                    vertical = spacing.spaceSm,
+                                    start = spacing.spaceLg,
+                                    end = spacing.spaceLg,
+                                    top = spacing.spaceMd,
+                                    bottom = spacing.spaceSm,
                                 ),
                             )
                         }
@@ -157,12 +164,20 @@ fun ArtistDetailScreen(
                             key = { index, song -> "${index}_${song.videoId}" },
                             contentType = { _, _ -> "song" },
                         ) { index, song ->
-                            SongListItem(
-                                song = song,
-                                isCurrentlyPlaying = song.videoId == playbackState.currentSong?.videoId,
-                                onClick = { viewModel.playSong(index) },
-                                onMoreClick = { optionsSong = song },
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = spacing.spaceLg)
+                                    .padding(bottom = 3.dp),
+                            ) {
+                                SongListItem(
+                                    song = song,
+                                    isCurrentlyPlaying = song.videoId == playbackState.currentSong?.videoId,
+                                    shape = expressiveSegmentedShape(index, detail.topSongs.size),
+                                    tonalColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    onClick = { viewModel.playSong(index) },
+                                    onMoreClick = { optionsSong = song },
+                                )
+                            }
                         }
                     }
 
@@ -172,48 +187,68 @@ fun ArtistDetailScreen(
                                 modifier = Modifier.padding(top = spacing.spaceLg),
                                 verticalArrangement = Arrangement.spacedBy(spacing.spaceMd),
                             ) {
-                                Text(
-                                    text = "Album & Single",
-                                    style = MaterialTheme.typography.titleMedium,
+                                ExpressiveSectionHeader(
+                                    title = "Album & Single",
+                                    badge = "${detail.albums.size}",
                                     modifier = Modifier.padding(horizontal = spacing.spaceLg),
                                 )
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = spacing.spaceLg),
                                     horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
                                 ) {
-                                    items(detail.albums, key = { it.browseId }) { album ->
-                                        Column(
+                                    itemsIndexed(detail.albums, key = { _, it -> it.browseId }) { idx, album ->
+                                        val (cardBg, textColor) = when (idx % 3) {
+                                            0 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                                            1 -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                            else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+                                        }
+                                        val coverShape = RoundedCornerShape(
+                                            topStart = 28.dp,
+                                            topEnd = 10.dp,
+                                            bottomStart = 10.dp,
+                                            bottomEnd = 28.dp,
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(24.dp),
+                                            color = cardBg,
                                             modifier = Modifier
-                                                .width(144.dp)
-                                                .clip(MaterialTheme.shapes.medium)
+                                                .width(154.dp)
+                                                .clip(RoundedCornerShape(24.dp))
                                                 .clickable { onOpenAlbum(album.browseId) },
                                         ) {
-                                            Surface(
-                                                shape = MaterialTheme.shapes.medium,
-                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                                modifier = Modifier.size(144.dp),
-                                            ) {
-                                                AsyncImage(
-                                                    model = album.thumbnailUrl,
-                                                    contentDescription = album.title,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize(),
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Surface(
+                                                    shape = coverShape,
+                                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.35f),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(138.dp),
+                                                ) {
+                                                    AsyncImage(
+                                                        model = album.thumbnailUrl,
+                                                        contentDescription = album.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Text(
+                                                    text = album.title,
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = textColor,
+                                                    minLines = 2,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = album.artist,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = textColor.copy(alpha = 0.8f),
+                                                    minLines = 1,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = album.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = album.artist,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
                                         }
                                     }
                                 }

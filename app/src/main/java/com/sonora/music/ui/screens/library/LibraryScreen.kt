@@ -4,7 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -94,7 +105,11 @@ import coil3.compose.AsyncImage
 import com.sonora.music.domain.model.PlaylistSource
 import com.sonora.music.domain.model.Song
 import com.sonora.music.ui.components.EmptyStateView
+import com.sonora.music.ui.components.ExpressiveConnectedButton
+import com.sonora.music.ui.components.ExpressiveFlowerShape
 import com.sonora.music.ui.components.SongListItem
+import com.sonora.music.ui.components.expressiveConnectedShape
+import com.sonora.music.ui.components.expressiveSegmentedShape
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 
 enum class LibraryFilter(val label: String) {
@@ -137,7 +152,7 @@ fun LibraryScreen(
                 title = {
                     Text(
                         text = "Library",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                     )
                 },
                 actions = {
@@ -157,16 +172,52 @@ fun LibraryScreen(
             scrollBehavior = scrollBehavior,
         )
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = spacing.spaceLg, vertical = spacing.spaceSm),
-            horizontalArrangement = Arrangement.spacedBy(spacing.spaceSm),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.spaceLg, vertical = spacing.spaceSm),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            items(LibraryFilter.entries) { filter ->
-                FilterChip(
-                    selected = activeFilter == filter,
-                    onClick = { activeFilter = filter },
-                    label = { Text(filter.label) },
+            LibraryFilter.entries.forEach { filter ->
+                val selected = activeFilter == filter
+                val corner by animateDpAsState(
+                    targetValue = if (selected) 24.dp else 10.dp,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                    label = "lib_tab_corner",
                 )
+                Surface(
+                    shape = RoundedCornerShape(corner),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(corner))
+                        .clickable { activeFilter = filter },
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
 
@@ -294,19 +345,43 @@ fun LibraryScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = bottomPadding + 72.dp),
+                        contentPadding = PaddingValues(
+                            start = spacing.spaceLg,
+                            end = spacing.spaceLg,
+                            top = spacing.spaceSm,
+                            bottom = bottomPadding + 72.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        items(playlists, key = { it.playlistId }) { playlist ->
-                            ListItem(
-                                headlineContent = { Text(playlist.name) },
-                                supportingContent = {
-                                    Text("${playlist.songs.size} lagu • ${playlist.source.name}")
-                                },
-                                leadingContent = {
+                        itemsIndexed(playlists, key = { _, it -> it.playlistId }) { idx, playlist ->
+                            val itemShape = expressiveSegmentedShape(idx, playlists.size)
+                            Surface(
+                                shape = itemShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(itemShape)
+                                    .clickable {
+                                        onOpenBrowseDetail(
+                                            playlist.externalId ?: "local:${playlist.playlistId}",
+                                        )
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
                                     Surface(
-                                        shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        modifier = Modifier.size(48.dp),
+                                        shape = if (!playlist.coverUrl.isNullOrBlank()) {
+                                            RoundedCornerShape(14.dp)
+                                        } else {
+                                            remember { ExpressiveFlowerShape(petals = 10) }
+                                        },
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        modifier = Modifier.size(52.dp),
                                     ) {
                                         if (!playlist.coverUrl.isNullOrBlank()) {
                                             AsyncImage(
@@ -317,12 +392,45 @@ fun LibraryScreen(
                                             )
                                         } else {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.QueueMusic,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                )
                                             }
                                         }
                                     }
-                                },
-                                trailingContent = {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = playlist.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "${playlist.songs.size} lagu",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            ) {
+                                                Text(
+                                                    text = playlist.source.name,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                     if (playlist.source == PlaylistSource.LOCAL) {
                                         IconButton(onClick = { viewModel.deletePlaylist(playlist.playlistId) }) {
                                             Icon(
@@ -332,15 +440,8 @@ fun LibraryScreen(
                                             )
                                         }
                                     }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onOpenBrowseDetail(
-                                            playlist.externalId ?: "local:${playlist.playlistId}",
-                                        )
-                                    },
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -492,10 +593,13 @@ private fun LibrarySongCollectionView(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
+    ) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
             modifier = Modifier
@@ -521,15 +625,15 @@ private fun LibrarySongCollectionView(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(52.dp),
+                                shape = remember { ExpressiveFlowerShape() },
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                modifier = Modifier.size(58.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = headerIcon,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                         modifier = Modifier.size(26.dp),
                                     )
                                 }
@@ -537,7 +641,7 @@ private fun LibrarySongCollectionView(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = title,
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 Text(
@@ -547,29 +651,35 @@ private fun LibrarySongCollectionView(
                                 )
                             }
                         }
+                        val buttonCount = if (onOpenFolder != null) 3 else 2
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(spacing.spaceSm),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Button(onClick = { onPlayAll(false) }) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Putar")
-                            }
-                            FilledTonalButton(onClick = { onPlayAll(true) }) {
-                                Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Acak")
-                            }
+                            ExpressiveConnectedButton(
+                                text = "Putar",
+                                icon = Icons.Filled.PlayArrow,
+                                shape = expressiveConnectedShape(0, buttonCount),
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                onClick = { onPlayAll(false) },
+                            )
+                            ExpressiveConnectedButton(
+                                text = "Acak",
+                                icon = Icons.Filled.Shuffle,
+                                shape = expressiveConnectedShape(1, buttonCount),
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                onClick = { onPlayAll(true) },
+                            )
                             if (onOpenFolder != null) {
-                                OutlinedButton(onClick = onOpenFolder) {
-                                    Icon(
-                                        Icons.Outlined.FolderOpen,
-                                        contentDescription = "Buka Folder",
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Folder")
-                                }
+                                ExpressiveConnectedButton(
+                                    text = "Folder",
+                                    icon = Icons.Outlined.FolderOpen,
+                                    shape = expressiveConnectedShape(2, buttonCount),
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    onClick = onOpenFolder,
+                                )
                             }
                         }
                     }
@@ -577,36 +687,37 @@ private fun LibrarySongCollectionView(
             }
 
             item(key = "collection_songs_card") {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.spaceLg),
-                ) {
-                    if (visibleSongs.isEmpty()) {
+                if (visibleSongs.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.spaceLg),
+                    ) {
                         Text(
                             text = "Tidak ada lagu yang cocok dengan \"$filterQuery\"",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(20.dp),
                         )
-                    } else {
-                        Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                            visibleSongs.forEachIndexed { idx, song ->
-                                if (idx > 0) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                    )
-                                }
-                                SongListItem(
-                                    song = song,
-                                    isCurrentlyPlaying = song.videoId == currentVideoId,
-                                    onClick = { onSongClick(song, visibleSongs) },
-                                    trailingContent = { trailingContent(song) },
-                                )
-                            }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.spaceLg),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        visibleSongs.forEachIndexed { idx, song ->
+                            SongListItem(
+                                song = song,
+                                isCurrentlyPlaying = song.videoId == currentVideoId,
+                                shape = expressiveSegmentedShape(idx, visibleSongs.size),
+                                tonalColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = { onSongClick(song, visibleSongs) },
+                                trailingContent = { trailingContent(song) },
+                            )
                         }
                     }
                 }
@@ -659,54 +770,107 @@ private fun LibrarySongCollectionView(
                 )
             }
 
-            Box {
-                val isSorted = sortMode != LibrarySortMode.DEFAULT
-                Surface(
-                    shape = CircleShape,
-                    color = if (isSorted) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainer
-                    },
-                    modifier = Modifier.size(52.dp),
+            val isSorted = sortMode != LibrarySortMode.DEFAULT
+            Surface(
+                shape = CircleShape,
+                color = when {
+                    showSortMenu -> MaterialTheme.colorScheme.primary
+                    isSorted -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainer
+                },
+                shadowElevation = if (showSortMenu) 6.dp else 0.dp,
+                modifier = Modifier.size(52.dp),
+            ) {
+                IconButton(
+                    onClick = { showSortMenu = !showSortMenu },
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    IconButton(
-                        onClick = { showSortMenu = true },
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = "Urutkan",
-                            tint = if (isSorted) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
+                    Icon(
+                        imageVector = if (showSortMenu) Icons.Filled.Close else Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = if (showSortMenu) "Tutup menu urutkan" else "Urutkan",
+                        tint = when {
+                            showSortMenu -> MaterialTheme.colorScheme.onPrimary
+                            isSorted -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 }
+            }
+        }
+    }
 
-                DropdownMenu(
-                    expanded = showSortMenu,
-                    onDismissRequest = { showSortMenu = false },
-                ) {
-                    LibrarySortMode.entries.forEach { mode ->
-                        DropdownMenuItem(
-                            text = { Text(mode.label) },
-                            trailingIcon = {
-                                if (sortMode == mode) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            },
-                            onClick = {
+        if (showSortMenu) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.25f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { showSortMenu = false },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showSortMenu,
+            enter = fadeIn() + slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            ) { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 3 },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = spacing.spaceLg, bottom = effectiveBottomPadding + 62.dp),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LibrarySortMode.entries.forEach { mode ->
+                    val isSelected = sortMode == mode
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        },
+                        shadowElevation = 6.dp,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
                                 sortMode = mode
                                 showSortMenu = false
                             },
-                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) Icons.Filled.Check else Icons.AutoMirrored.Filled.Sort,
+                                contentDescription = null,
+                                tint = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                },
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                },
+                            )
+                        }
                     }
                 }
             }

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -20,10 +22,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.sonora.music.ui.components.ExpressiveConnectedButton
+import com.sonora.music.ui.components.expressiveConnectedShape
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 
 @Composable
@@ -49,10 +55,12 @@ fun DetailHeroHeader(
     val spacing = LocalSonoraSpacing.current
     val bgColor = MaterialTheme.colorScheme.background
 
+    val heroShape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(340.dp),
+            .height(340.dp)
+            .clip(heroShape),
     ) {
         if (!thumbnailUrl.isNullOrBlank()) {
             AsyncImage(
@@ -101,38 +109,48 @@ fun DetailHeroHeader(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                ) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.padding(top = spacing.spaceSm),
             ) {
-                Button(
+                ExpressiveConnectedButton(
+                    text = playLabel,
+                    icon = Icons.Filled.PlayArrow,
+                    shape = expressiveConnectedShape(0, 2),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     onClick = onPlay,
                     enabled = canPlay,
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                    Text(playLabel, modifier = Modifier.padding(start = 6.dp))
-                }
-                FilledTonalButton(
+                )
+                ExpressiveConnectedButton(
+                    text = "Acak",
+                    icon = Icons.Filled.Shuffle,
+                    shape = expressiveConnectedShape(1, 2),
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     onClick = onShuffle,
                     enabled = canPlay,
-                ) {
-                    Icon(Icons.Filled.Shuffle, contentDescription = null)
-                    Text("Acak", modifier = Modifier.padding(start = 6.dp))
-                }
+                )
             }
         }
     }

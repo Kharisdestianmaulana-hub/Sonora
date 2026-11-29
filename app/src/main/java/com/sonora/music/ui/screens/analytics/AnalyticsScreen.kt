@@ -40,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +56,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.sonora.music.ui.components.EmptyStateView
+import com.sonora.music.ui.components.ExpressiveFlowerShape
+import com.sonora.music.ui.components.ExpressiveSectionHeader
+import com.sonora.music.ui.components.expressiveSegmentedShape
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,7 +83,7 @@ fun AnalyticsScreen(
             title = {
                 Text(
                     text = "Analitik",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                 )
             },
             actions = {
@@ -202,7 +206,7 @@ private fun HeroSummaryCard(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -212,12 +216,13 @@ private fun HeroSummaryCard(
                             Icon(
                                 imageVector = Icons.Filled.LocalFireDepartment,
                                 contentDescription = null,
-                                tint = primaryColor,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
                                 text = "Streak ${uiState.streakDays} hari",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                         }
                     }
@@ -234,10 +239,14 @@ private fun HeroSummaryCard(
                     )
                 }
 
-                // Completion Ring Chart
+                // Completion Ring Chart inside ExpressiveFlowerShape
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(88.dp),
+                    modifier = Modifier
+                        .size(96.dp)
+                        .clip(remember { ExpressiveFlowerShape(petals = 10, amplitudeRatio = 0.06f) })
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
+                        .padding(6.dp),
                 ) {
                     val sweep = (uiState.completionRatePercent / 100f) * 360f
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -512,9 +521,9 @@ private fun TopArtistsCard(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Artis Teratas",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            ExpressiveSectionHeader(
+                title = "Artis Teratas",
+                badge = "Top ${artists.size}",
             )
             artists.forEachIndexed { idx, artist ->
                 Column(
@@ -531,20 +540,20 @@ private fun TopArtistsCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Surface(
-                            shape = CircleShape,
+                            shape = if (idx == 0) remember { ExpressiveFlowerShape() } else CircleShape,
                             color = if (idx == 0) {
-                                MaterialTheme.colorScheme.primary
+                                MaterialTheme.colorScheme.tertiaryContainer
                             } else {
                                 MaterialTheme.colorScheme.secondaryContainer
                             },
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(30.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "${idx + 1}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = if (idx == 0) {
-                                        MaterialTheme.colorScheme.onPrimary
+                                        MaterialTheme.colorScheme.onTertiaryContainer
                                     } else {
                                         MaterialTheme.colorScheme.onSecondaryContainer
                                     },
@@ -596,25 +605,29 @@ private fun TopSongsCard(
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = "Lagu Teratas",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            ExpressiveSectionHeader(
+                title = "Lagu Teratas",
+                badge = "Top ${songs.size}",
+                modifier = Modifier.padding(bottom = 10.dp),
             )
             songs.forEachIndexed { idx, stat ->
-                if (idx > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                }
-                Row(
+                Surface(
+                    shape = expressiveSegmentedShape(idx, songs.size, outerRadius = 18.dp, innerRadius = 4.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onPlaySong(stat.song) }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .clip(expressiveSegmentedShape(idx, songs.size, outerRadius = 18.dp, innerRadius = 4.dp))
+                        .clickable { onPlaySong(stat.song) },
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
                     Text(
                         text = "#${idx + 1}",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -664,6 +677,7 @@ private fun TopSongsCard(
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
+                    }
                     }
                 }
             }
