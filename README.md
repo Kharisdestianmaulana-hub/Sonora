@@ -1,7 +1,8 @@
 <div align="center">
   <img src="LogoSonora.png" alt="Sonora Logo" width="120" />
   <h1>Sonora</h1>
-  <p>Modern Material You music streaming & offline player for Android powered by YouTube Music &amp; LRCLIB.</p>
+  <p><strong>Lightweight Material You music player, built for pure listening.</strong></p>
+  <p>A fast, bloat-free Android music streaming and offline player powered by YouTube Music &amp; LRCLIB.</p>
 
   <p>
     <img src="https://img.shields.io/badge/Platform-Android%208.0%2B%20(API%2026)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android API 26+" />
@@ -16,9 +17,19 @@
 
 ## Overview
 
-**Sonora** is an open-source Android music player built with Kotlin, Jetpack Compose, and Material You (Material 3). It provides seamless YouTube Music streaming, background Music Video / Motion Canvas playback, synced lyrics, offline downloads with format selection, listening analytics, and local `.sonora` backup & restore.
+**Sonora** is a lightweight, bloat-free Material You music player for Android. Built natively with Kotlin, Jetpack Compose, and Media3 ExoPlayer, it delivers seamless YouTube Music streaming, background Music Video / Motion Canvas playback, synced lyrics, offline downloads with format selection, listening analytics, and local `.sonora` backup & restore without sacrificing speed or battery.
 
 > **Disclaimer:** Sonora is an independent open-source project and is not affiliated with Google LLC, YouTube Music, or Spotify AB.
+
+---
+
+## Positioning & Target Audience
+
+- **Core Positioning:** A fast, native, and clean Android music client designed to feel effortless to open and use every day, without ads, cluttered social feeds, or heavy background overhead.
+- **Primary Audience:** Everyday Android users who want a responsive, low-footprint music player as an alternative to heavy mainstream streaming apps.
+- **Secondary Audience:**
+  - Material You and Android customization enthusiasts looking for a cohesive UI that adapts dynamically to system wallpaper or album artwork.
+  - Active listeners who rely on synced lyrics, Official Music Video / Motion Canvas backgrounds, and organized offline downloads.
 
 ---
 
