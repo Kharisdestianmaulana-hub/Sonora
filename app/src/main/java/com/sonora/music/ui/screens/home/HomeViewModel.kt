@@ -1,0 +1,154 @@
+package com.sonora.music.ui.screens.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.sonora.music.data.local.SecureSessionStore
+import com.sonora.music.data.remote.innertube.InnerTubeClient
+import com.sonora.music.domain.model.HomeSection
+import com.sonora.music.domain.model.Playlist
+import com.sonora.music.domain.model.Song
+import com.sonora.music.domain.repository.MusicRepository
+import com.sonora.music.player.PlayerConnection
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import javax.inject.Inject
+
+data class HomeUiState(
+    val isLoading: Boolean = true,
+    val sections: List<HomeSection> = emptyList(),
+    val errorMessage: String? = null,
+    val isYouTubeConnected: Boolean = false,
+    val accountName: String? = null,
+    val greeting: String = "Selamat mendengarkan",
+)
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val repository: MusicRepository,
+    private val playerConnection: PlayerConnection,
+    private val sessionStore: SecureSessionStore,
+    private val innerTubeClient: InnerTubeClient,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        HomeUiState(
+            isYouTubeConnected = sessionStore.getGoogleCookie() != null,
+            accountName = sessionStore.getGoogleAccountName(),
+            greeting = computeGreeting(),
+        ),
+    )
+    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    val userPlaylists: StateFlow<List<Playlist>> = repository.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentlyPlayed: StateFlow<List<Song>> = repository.observeRecentlyPlayed(limit = 20)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val likedSongs: StateFlow<List<Song>> = repository.observeLikedSongs()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val playbackState = playerConnection.state
+
+    init {
+        loadHome()
+    }
+
+    fun shuffleFavorites() {
+        val pool = likedSongs.value.ifEmpty { recentlyPlayed.value }
+        if (pool.isEmpty()) return
+        playerConnection.playQueue(pool.shuffled(), startIndex = 0, sourceLabel = "Acak Favorit")
+    }
+
+    fun refreshAuthStatus() {
+        val connected = sessionStore.getGoogleCookie() != null
+        val cachedName = sessionStore.getGoogleAccountName()
+        _uiState.update {
+            it.copy(
+                isYouTubeConnected = connected,
+                accountName = cachedName,
+                greeting = computeGreeting(),
+            )
+        }
+        if (connected && cachedName == null) {
+            viewModelScope.launch {
+                val fetched = innerTubeClient.getAccountName()
+                if (!fetched.isNullOrBlank()) {
+                    sessionStore.saveGoogleAccountName(fetched)
+                    _uiState.update { it.copy(accountName = fetched) }
+                }
+            }
+        }
+    }
+
+    fun onYouTubeLoginSuccess(cookie: String) {
+        sessionStore.saveGoogleCookie(cookie)
+        refreshAuthStatus()
+        viewModelScope.launch {
+            repository.syncYouTubeMusicLibrary()
+            refreshAuthStatus()
+            loadHome()
+        }
+    }
+
+    fun loadHome() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    isYouTubeConnected = sessionStore.getGoogleCookie() != null,
+                    accountName = sessionStore.getGoogleAccountName(),
+                    greeting = computeGreeting(),
+                )
+            }
+            try {
+                if (sessionStore.getGoogleCookie() != null && sessionStore.getGoogleAccountName() == null) {
+                    innerTubeClient.getAccountName()?.let { name ->
+                        sessionStore.saveGoogleAccountName(name)
+                        _uiState.update { it.copy(accountName = name) }
+                    }
+                }
+                repository.getHomeSections()
+                    .onSuccess { sections ->
+                        _uiState.update { it.copy(isLoading = false, sections = sections) }
+                    }
+                    .onFailure { error ->
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = error.localizedMessage ?: "Gagal memuat beranda",
+                            )
+                        }
+                    }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    fun playSong(song: Song, queue: List<Song> = listOf(song), sectionTitle: String = "Home") {
+        viewModelScope.launch {
+            repository.upsertSong(song)
+        }
+        val startIndex = queue.indexOfFirst { it.videoId == song.videoId }.coerceAtLeast(0)
+        playerConnection.playQueue(queue, startIndex = startIndex, sourceLabel = sectionTitle)
+    }
+
+    private fun computeGreeting(): String {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return when (hour) {
+            in 4..10 -> "Selamat pagi"
+            in 11..14 -> "Selamat siang"
+            in 15..17 -> "Selamat sore"
+            else -> "Selamat malam"
+        }
+    }
+}
