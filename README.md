@@ -24,6 +24,17 @@
 
 ---
 
+## What's New in v1.1.0
+
+See [CHANGELOG.md](CHANGELOG.md) for the full release history.
+
+- **Material 3 Expressive Overhaul:** Floating Pill Navigation Bar, Wavy Perimeter Pill Mini Player, `ExpressiveFlowerShape` artwork & badges, segmented expressive cards, and redesigned Settings, Queue (`Antrean Putar`), Playlist Detail, Artist Detail, and Full Player Options sheets.
+- **Shared Player Transitions:** Smooth two-way `SharedTransitionLayout` animation between Mini Player and Full Player (album art, title, artist, Skip Previous, Play/Pause, Skip Next) alongside Cover ↔ Synced Lyrics transitions.
+- **Desktop Mode:** Immersive landscape 2-panel player layout with contained Video/Motion Canvas playback on the album panel and synced lyrics + controls on the right.
+- **Playback, Lyrics & Offline Reliability:** Saved playback position across app restarts, non-Latin lyrics fallback (LRCLIB artist+duration matching & iTunes Search API), cached download format picker (`audioFormatsCache`) with retry support, and direct Full Player launch from system media controls.
+
+---
+
 ## Positioning & Target Audience
 
 - **Core Positioning:** A fast, native, and clean Android music client designed to feel effortless to open and use every day, without ads, cluttered social feeds, or heavy background overhead.
