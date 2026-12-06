@@ -97,6 +97,11 @@ fun BrowseDetailScreen(
         }
     }
 
+    val prefetchSong = com.sonora.music.ui.components.LocalSongPrefetcher.current
+    LaunchedEffect(uiState.detail?.songs?.firstOrNull()?.videoId) {
+        uiState.detail?.songs?.take(2)?.forEach { prefetchSong(it.videoId) }
+    }
+
     val showCollapsedCover by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 380
@@ -145,7 +150,7 @@ fun BrowseDetailScreen(
 
             else -> {
                 val detail = uiState.detail!!
-                val bottomPadding = if (hasMiniPlayer) 88.dp else spacing.spaceLg
+                val bottomPadding = if (hasMiniPlayer) 184.dp else 112.dp
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),

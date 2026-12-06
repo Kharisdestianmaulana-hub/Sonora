@@ -94,6 +94,7 @@ data class ArtistDetail(
     val thumbnailUrl: String?,
     val topSongs: List<Song>,
     val albums: List<SearchItem.AlbumItem>,
+    val songsBrowseId: String? = null,
 )
 
 data class StreamInfo(

@@ -45,10 +45,20 @@ object InnerTubeParser {
                 ?.extractRunsText()
                 ?: continue
 
+            if (title.contains("shows", ignoreCase = true) ||
+                title.contains("podcast", ignoreCase = true) ||
+                title.contains("acara", ignoreCase = true)
+            ) {
+                continue
+            }
+
             val items = carousel.arr("contents")?.mapNotNull { content ->
                 val obj = content.jsonObject
                 obj.obj("musicResponsiveListItemRenderer")?.let(::parseResponsiveItem)
                     ?: obj.obj("musicTwoRowItemRenderer")?.let(::parseTwoRowItem)
+            }?.filterNot { item ->
+                (item is SearchItem.AlbumItem && item.browseId.startsWith("MPSP")) ||
+                    (item is SearchItem.PlaylistItem && item.browseId.startsWith("MPSP"))
             }.orEmpty()
 
             if (items.isNotEmpty()) {
@@ -313,14 +323,32 @@ object InnerTubeParser {
 
         val topSongs = mutableListOf<Song>()
         val albums = mutableListOf<SearchItem.AlbumItem>()
+        var songsBrowseId: String? = null
 
         for (sec in sections) {
             val secObj = sec.jsonObject
-            secObj.obj("musicShelfRenderer")?.arr("contents")?.forEach { entry ->
-                val renderer = entry.jsonObject.obj("musicResponsiveListItemRenderer") ?: return@forEach
-                val parsed = parseResponsiveItem(renderer)
-                if (parsed is SearchItem.SongItem) {
-                    topSongs += parsed.song
+            secObj.obj("musicShelfRenderer")?.let { shelf ->
+                var hasSongInShelf = false
+                shelf.arr("contents")?.forEach { entry ->
+                    val renderer = entry.jsonObject.obj("musicResponsiveListItemRenderer") ?: return@forEach
+                    val parsed = parseResponsiveItem(renderer)
+                    if (parsed is SearchItem.SongItem) {
+                        topSongs += parsed.song
+                        hasSongInShelf = true
+                    }
+                }
+                if (hasSongInShelf && songsBrowseId == null) {
+                    songsBrowseId = shelf.obj("bottomEndpoint")
+                        ?.obj("browseEndpoint")
+                        ?.str("browseId")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: shelf.obj("title")
+                            ?.arr("runs")
+                            ?.firstOrNull()?.jsonObject
+                            ?.obj("navigationEndpoint")
+                            ?.obj("browseEndpoint")
+                            ?.str("browseId")
+                            ?.takeIf { it.isNotBlank() }
                 }
             }
             secObj.obj("musicCarouselShelfRenderer")?.arr("contents")?.forEach { entry ->
@@ -339,6 +367,7 @@ object InnerTubeParser {
             thumbnailUrl = thumbnailUrl,
             topSongs = topSongs,
             albums = albums,
+            songsBrowseId = songsBrowseId,
         )
     }
 

@@ -140,7 +140,7 @@ fun LibraryScreen(
     var activeFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
     var showImportDialog by remember { mutableStateOf(false) }
     var playlistLinkUrl by remember { mutableStateOf("") }
-    val bottomPadding = if (hasMiniPlayer) 88.dp else spacing.spaceLg
+    val bottomPadding = if (hasMiniPlayer) 156.dp else 88.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(

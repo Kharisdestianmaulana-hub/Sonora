@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Palette
@@ -92,6 +94,8 @@ import com.sonora.music.ui.theme.PastelPreset
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -446,6 +450,194 @@ fun SettingsScreen(
                 }
             }
 
+            // 1.5 Audio & Pemutaran (Crossfade + Equalizer)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ExpressiveSectionHeader(
+                        title = "Audio & Pemutaran",
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.PlayArrow,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "Crossfade",
+                        subtitle = if (settings.crossfadeEnabled) {
+                            "Aktif • Transisi halus otomatis 6 detik antar lagu"
+                        } else {
+                            "Transisi halus otomatis antar lagu tanpa jeda"
+                        },
+                        shape = expressiveSegmentedShape(0, 4),
+                        trailing = {
+                            SonoraExpressiveSwitch(
+                                checked = settings.crossfadeEnabled,
+                                onCheckedChange = viewModel::setCrossfadeEnabled,
+                            )
+                        },
+                    )
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.GraphicEq,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = "Equalizer, Bass Boost & Kecepatan",
+                        subtitle = if (settings.equalizerEnabled) {
+                            "Aktif • ${settings.equalizerPreset} • ${settings.playbackSpeed}x"
+                        } else {
+                            "Atur 5-band EQ, bass boost, loudness & speed"
+                        },
+                        shape = expressiveSegmentedShape(1, 4),
+                        onClick = onOpenEqualizer,
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                    Surface(
+                        shape = expressiveSegmentedShape(2, 4),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Filled.FastForward,
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                Text(
+                                    text = "Durasi Lompat Cepat (Skip)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                            val skipChoices = listOf(5, 10)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                skipChoices.forEachIndexed { idx, secs ->
+                                    val selected = settings.skipIntervalSec == secs
+                                    Surface(
+                                        shape = expressiveConnectedShape(idx, skipChoices.size),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.tertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(expressiveConnectedShape(idx, skipChoices.size))
+                                            .clickable { viewModel.setSkipIntervalSec(secs) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = "$secs detik",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = expressiveSegmentedShape(3, 4),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            val offsetSec = settings.lyricsOffsetMs / 1000.0
+                            val offsetLabel = when {
+                                settings.lyricsOffsetMs > 0L -> "+${String.format(java.util.Locale.US, "%.1f", offsetSec)}d (lebih cepat)"
+                                settings.lyricsOffsetMs < 0L -> "${String.format(java.util.Locale.US, "%.1f", offsetSec)}d (lebih lambat)"
+                                else -> "0.0d (sinkron normal)"
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Filled.Lyrics,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Offset Timing Lirik",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                    Text(
+                                        text = offsetLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                listOf(
+                                    "-0.5d" to (settings.lyricsOffsetMs - 500L),
+                                    "Reset" to 0L,
+                                    "+0.5d" to (settings.lyricsOffsetMs + 500L),
+                                ).forEachIndexed { idx, (label, targetMs) ->
+                                    val isReset = label == "Reset" && settings.lyricsOffsetMs == 0L
+                                    Surface(
+                                        shape = expressiveConnectedShape(idx, 3),
+                                        color = if (isReset) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(expressiveConnectedShape(idx, 3))
+                                            .clickable { viewModel.setLyricsOffsetMs(targetMs) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (isReset) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 2. Analitik & Cache
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -640,12 +832,15 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. About Hero Card
+            // 5. About Hero Card (opens AboutScreen)
             item {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .clickable(onClick = onOpenAbout),
                 ) {
                     Row(
                         modifier = Modifier
@@ -676,7 +871,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "Sonora v${BuildConfig.VERSION_NAME}",
+                                    text = "Tentang Sonora v${BuildConfig.VERSION_NAME}",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
@@ -693,11 +888,16 @@ fun SettingsScreen(
                                 }
                             }
                             Text(
-                                text = "Studio Kharis • Open-source Material You music player. Sonora tidak berafiliasi dengan Google LLC, YouTube Music, maupun Spotify AB.",
+                                text = "Ketuk untuk info pengembang, pembaruan & lisensi",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                             )
                         }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Buka Tentang Sonora",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
                     }
                 }
             }

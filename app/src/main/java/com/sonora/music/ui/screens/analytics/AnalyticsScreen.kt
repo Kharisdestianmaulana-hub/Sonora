@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MusicNote
@@ -51,6 +52,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,19 +71,36 @@ fun AnalyticsScreen(
     hasMiniPlayer: Boolean,
     onOpenSettings: () -> Unit,
     onOpenArtist: (String) -> Unit,
+    onOpenWrapped: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     viewModel: AnalyticsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val spacing = LocalSonoraSpacing.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val bottomPadding = if (hasMiniPlayer) 88.dp else spacing.spaceLg
+    val bottomPadding = if (hasMiniPlayer) 184.dp else 32.dp
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
     ) {
         TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+            ),
+            navigationIcon = {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali",
+                        )
+                    }
+                }
+            },
             title = {
                 Text(
                     text = "Analitik",
@@ -123,6 +144,16 @@ fun AnalyticsScreen(
                 contentPadding = PaddingValues(top = spacing.spaceSm, bottom = bottomPadding),
                 verticalArrangement = Arrangement.spacedBy(spacing.spaceLg),
             ) {
+                uiState.wrappedSummary?.let { wrapped ->
+                    item(key = "wrapped_banner") {
+                        WrappedSeasonBannerCard(
+                            summary = wrapped,
+                            onClick = onOpenWrapped,
+                            modifier = Modifier.padding(horizontal = spacing.spaceLg),
+                        )
+                    }
+                }
+
                 // 1. Hero Summary Card + Completion Ring Chart
                 item(key = "hero_summary") {
                     HeroSummaryCard(
@@ -158,6 +189,16 @@ fun AnalyticsScreen(
                         TopArtistsCard(
                             artists = uiState.topArtists,
                             onOpenArtist = onOpenArtist,
+                            modifier = Modifier.padding(horizontal = spacing.spaceLg),
+                        )
+                    }
+                }
+
+                // 4.5 Genre Kesukaan Card
+                if (uiState.topGenres.isNotEmpty()) {
+                    item(key = "top_genres_card") {
+                        TopGenresCard(
+                            genres = uiState.topGenres,
                             modifier = Modifier.padding(horizontal = spacing.spaceLg),
                         )
                     }
@@ -500,6 +541,234 @@ private fun TimeOfDayDonutCard(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WrappedSeasonBannerCard(
+    summary: WrappedSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val unlocked = summary.isUnlocked
+    val prefetchSong = com.sonora.music.ui.components.LocalSongPrefetcher.current
+    androidx.compose.runtime.LaunchedEffect(unlocked, summary.topSongs.firstOrNull()?.song?.videoId) {
+        if (unlocked) {
+            summary.topSongs.take(2).forEach { stat ->
+                prefetchSong(stat.song.videoId)
+            }
+        }
+    }
+    val bannerShape = RoundedCornerShape(
+        topStart = 32.dp,
+        topEnd = 20.dp,
+        bottomStart = 20.dp,
+        bottomEnd = 32.dp,
+    )
+    Surface(
+        shape = bannerShape,
+        color = if (unlocked) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .height(176.dp)
+            .clip(bannerShape)
+            .then(if (unlocked) Modifier.clickable(onClick = onClick) else Modifier),
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Left 60%: Headline + subtitle + pill CTA
+            Column(
+                modifier = Modifier
+                    .weight(0.6f)
+                    .fillMaxHeight()
+                    .padding(start = 20.dp, top = 18.dp, bottom = 18.dp, end = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (unlocked) {
+                            "Kilas balik artis, lagu, & genre favoritmu"
+                        } else {
+                            "Sonora Wrapped ${summary.year} (Terkunci)"
+                        },
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                        color = if (unlocked) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (unlocked) {
+                            "${summary.totalMinutes} menit · ${summary.topGenres.firstOrNull()?.genre ?: "Musik"}"
+                        } else {
+                            val playsNeeded = summary.remainingPlays
+                            val minsNeeded = summary.remainingMinutes
+                            when {
+                                playsNeeded > 0 && minsNeeded > 0 ->
+                                    "Putar $playsNeeded lagu & $minsNeeded menit lagi"
+                                playsNeeded > 0 ->
+                                    "Putar $playsNeeded lagu lagi untuk membuka"
+                                else ->
+                                    "Dengarkan $minsNeeded menit lagi"
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (unlocked) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (unlocked) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Buka Wrapped",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Buka Sonora Wrapped",
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Right 40%: Expressive artwork panel with 2026 + Flower + Sonora logo
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
+                color = if (unlocked) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                modifier = Modifier
+                    .weight(0.4f)
+                    .fillMaxHeight(),
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = remember { ExpressiveFlowerShape(petals = 12, amplitudeRatio = 0.08f) },
+                        color = if (unlocked) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        modifier = Modifier.size(104.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painter = androidx.compose.ui.res.painterResource(id = com.sonora.music.R.drawable.sonora_logo),
+                                    contentDescription = "Sonora",
+                                    modifier = Modifier.size(28.dp),
+                                )
+                                Text(
+                                    text = "${summary.year}",
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                                    color = if (unlocked) {
+                                        MaterialTheme.colorScheme.onTertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopGenresCard(
+    genres: List<GenreStat>,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ExpressiveSectionHeader(
+                title = "Genre Kesukaan",
+                badge = "Top ${genres.size}",
+            )
+            genres.forEachIndexed { idx, stat ->
+                val barColor = when (idx % 3) {
+                    0 -> MaterialTheme.colorScheme.primary
+                    1 -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.secondary
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${idx + 1}. ${stat.genre}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = "${stat.percent}% • ${stat.totalMinutes}m",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { stat.fraction },
+                        color = barColor,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape),
+                    )
                 }
             }
         }

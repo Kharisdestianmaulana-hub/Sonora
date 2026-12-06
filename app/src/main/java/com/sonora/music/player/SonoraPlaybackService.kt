@@ -29,13 +29,20 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.sonora.music.MainActivity
 import com.sonora.music.R
+import com.sonora.music.data.local.SettingsDataStore
+import com.sonora.music.data.local.UserSettings
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.pow
 
 /**
  * Foreground MediaSessionService managing background audio playback via ExoPlayer.
@@ -46,8 +53,18 @@ class SonoraPlaybackService : MediaSessionService() {
     @Inject
     lateinit var dataSourceFactory: DataSource.Factory
 
+    @Inject
+    lateinit var settingsDataStore: SettingsDataStore
+
+    @Inject
+    lateinit var audioEffectsManager: SonoraAudioEffectsManager
+
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var activePlayer: ExoPlayer? = null
+    private var standbyPlayer: ExoPlayer? = null
+    private var latestSettings: UserSettings = UserSettings()
+    private var crossfadeJob: Job? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -57,11 +74,124 @@ class SonoraPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
+        fun buildExoPlayer(handleAudioFocus: Boolean): ExoPlayer =
+            ExoPlayer.Builder(this)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .setAudioAttributes(audioAttributes, handleAudioFocus)
+                .setHandleAudioBecomingNoisy(true)
+                .build()
+
+        val player = buildExoPlayer(handleAudioFocus = true)
+        val secondary = buildExoPlayer(handleAudioFocus = false)
+        activePlayer = player
+        standbyPlayer = secondary
+
+        val sessionListener = object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                activePlayer?.let { audioEffectsManager.apply(it, latestSettings) }
+            }
+        }
+        player.addListener(sessionListener)
+        secondary.addListener(sessionListener)
+
+        serviceScope.launch(Dispatchers.Main) {
+            settingsDataStore.settingsFlow.collectLatest { settings ->
+                latestSettings = settings
+                activePlayer?.let { audioEffectsManager.apply(it, settings) }
+            }
+        }
+
+        serviceScope.launch(Dispatchers.Main) {
+            var prePreparedKey: String? = null
+            val crossfadeMs = 6_000L
+            while (isActive) {
+                delay(200L)
+                val current = activePlayer ?: continue
+                val next = standbyPlayer ?: continue
+                if (!latestSettings.crossfadeEnabled || !current.isPlaying) {
+                    if (!latestSettings.crossfadeEnabled && prePreparedKey != null) {
+                        prePreparedKey = null
+                        next.pause()
+                        next.clearMediaItems()
+                    }
+                    continue
+                }
+                val durationMs = current.duration
+                if (durationMs <= 0L || durationMs == C.TIME_UNSET) continue
+                val remainingMs = durationMs - current.currentPosition
+
+                if (current.hasNextMediaItem() &&
+                    remainingMs <= crossfadeMs + 14_000L &&
+                    crossfadeJob?.isActive != true
+                ) {
+                    val nextIdx = current.nextMediaItemIndex
+                    val items = (0 until current.mediaItemCount).map { current.getMediaItemAt(it) }
+                    if (nextIdx !in items.indices) continue
+                    val targetKey = "${current.currentMediaItemIndex}_${nextIdx}_${items[nextIdx].mediaId}"
+
+                    if (prePreparedKey != targetKey) {
+                        prePreparedKey = targetKey
+                        next.volume = 0f
+                        next.playWhenReady = false
+                        next.repeatMode = current.repeatMode
+                        next.skipSilenceEnabled = current.skipSilenceEnabled
+                        next.setMediaItems(items, nextIdx, 0L)
+                        next.prepare()
+                        audioEffectsManager.applyPlaybackParametersOnly(next, latestSettings)
+                    }
+
+                    // Finish crossfade 600ms before track ends so current never auto-advances to 0:00 mid-fade
+                    if (remainingMs in 900L..crossfadeMs && next.playbackState == Player.STATE_READY) {
+                        val fadeStartIndex = current.currentMediaItemIndex
+                        crossfadeJob = launch {
+                            try {
+                                val liveRemaining = (durationMs - current.currentPosition).coerceAtLeast(900L)
+                                val fadeWindowMs = (liveRemaining - 600L).coerceIn(700L, crossfadeMs)
+                                val fadeStartMs = System.currentTimeMillis()
+                                next.volume = 0f
+                                next.play()
+
+                                while (isActive) {
+                                    if (!current.isPlaying ||
+                                        current.currentMediaItemIndex != fadeStartIndex ||
+                                        (durationMs - current.currentPosition) > crossfadeMs + 2_000L
+                                    ) {
+                                        next.pause()
+                                        next.clearMediaItems()
+                                        current.volume = 1f
+                                        prePreparedKey = null
+                                        return@launch
+                                    }
+                                    val elapsed = System.currentTimeMillis() - fadeStartMs
+                                    val t = (elapsed.toFloat() / fadeWindowMs.toFloat()).coerceIn(0f, 1f)
+                                    current.volume = (1f - t).pow(2f).coerceIn(0f, 1f)
+                                    next.volume = t.pow(1.5f).coerceIn(0f, 1f)
+                                    if (t >= 1f) break
+                                    delay(25L)
+                                }
+
+                                next.volume = 1f
+                                next.setAudioAttributes(audioAttributes, true)
+                                current.setAudioAttributes(audioAttributes, false)
+                                mediaSession?.player = next
+                                current.pause()
+                                current.clearMediaItems()
+                                current.volume = 1f
+                                activePlayer = next
+                                standbyPlayer = current
+                                prePreparedKey = null
+                                audioEffectsManager.apply(next, latestSettings)
+                            } catch (_: Throwable) {
+                                current.volume = 1f
+                                next.pause()
+                                next.clearMediaItems()
+                                prePreparedKey = null
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         val callback = object : MediaSession.Callback {
             override fun onConnect(
@@ -164,12 +294,17 @@ class SonoraPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        crossfadeJob?.cancel()
+        audioEffectsManager.releaseEffects()
         serviceScope.cancel()
         mediaSession?.run {
-            player.release()
+            activePlayer?.release()
+            standbyPlayer?.release()
             release()
             mediaSession = null
         }
+        activePlayer = null
+        standbyPlayer = null
         super.onDestroy()
     }
 

@@ -104,6 +104,7 @@ fun SyncedLyricsView(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
     lyricsStyle: LyricsStyle = LyricsStyle.CLASSIC,
+    lyricsOffsetMs: Long = 0L,
     isPlaying: Boolean = true,
     songTitle: String = "",
     songArtist: String = "",
@@ -123,7 +124,7 @@ fun SyncedLyricsView(
             }
         }
     }
-    val effectivePositionMs = if (lyricsStyle == LyricsStyle.APPLE_MUSIC) smoothPositionMs else positionMs
+    val effectivePositionMs = (if (lyricsStyle == LyricsStyle.APPLE_MUSIC) smoothPositionMs else positionMs) + lyricsOffsetMs
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -138,7 +139,7 @@ fun SyncedLyricsView(
     val synced = lyricsState.result.synced
     val activeIndex = remember(synced, effectivePositionMs) {
         if (synced.isEmpty()) -1
-        else synced.indexOfLast { it.timestampMs <= effectivePositionMs + 150L }.coerceAtLeast(0)
+        else synced.indexOfLast { it.timestampMs <= effectivePositionMs }.coerceAtLeast(0)
     }
 
     LaunchedEffect(scrollInteractionToken) {

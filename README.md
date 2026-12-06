@@ -24,14 +24,16 @@
 
 ---
 
-## What's New in v1.1.0
+## What's New in v1.2.0
 
 See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
-- **Material 3 Expressive Overhaul:** Floating Pill Navigation Bar, Wavy Perimeter Pill Mini Player, `ExpressiveFlowerShape` artwork & badges, segmented expressive cards, and redesigned Settings, Queue (`Antrean Putar`), Playlist Detail, Artist Detail, and Full Player Options sheets.
-- **Shared Player Transitions:** Smooth two-way `SharedTransitionLayout` animation between Mini Player and Full Player (album art, title, artist, Skip Previous, Play/Pause, Skip Next) alongside Cover ↔ Synced Lyrics transitions.
-- **Desktop Mode:** Immersive landscape 2-panel player layout with contained Video/Motion Canvas playback on the album panel and synced lyrics + controls on the right.
-- **Playback, Lyrics & Offline Reliability:** Saved playback position across app restarts, non-Latin lyrics fallback (LRCLIB artist+duration matching & iTunes Search API), cached download format picker (`audioFormatsCache`) with retry support, and direct Full Player launch from system media controls.
+- **Sonora Vibes:** Vertical TikTok-style Music Video discovery feed (`VerticalPager`) with anti-junk curation, chorus-hook start (~35%), muted MV playback paired cleanly with the recommended track's audio, and disk pre-caching (`SimpleCache`) for instant swipe transitions.
+- **Sonora Wrapped & Recap Hub (Dec 1 – Jan 15):** Animated 8-slide Material You Expressive Story with auto-advance & Play/Pause control, per-slide Gallery export, Sonora-branded share cards, Top 100 local playlist saving with year-distinctive covers, and a visual-first **Recap Hub** with multi-year playlist archives.
+- **Genre Analytics:** Hybrid local + iTunes `primaryGenreName` genre classification across Analytics and Wrapped.
+- **Material You Home Screen Widgets:** `4×1` Compact, `4×2` Expanded (with real-time progress bar & idle Quick Actions), and `2×2` Quick Mix widgets adapting dynamically to wallpaper colors.
+- **Driving Mode & Smart Sleep Timer:** High-contrast large-button **Driving Mode** (`KEEP_SCREEN_ON`) plus 10-second gentle fade-out and *End of Track* Sleep Timer.
+- **Full Player & Home Refinements:** Inverted-U (`∩`) control dock (connected Shuffle/Repeat + proportional Skip 5s/10s), personalized Home sections (*Paling Sering Diputar*, *Artis Favoritmu*, *Lagu Disukai*), and 4-tab navigation (`Home | Vibes | Search | Library`) with Analytics in the Home top bar.
 
 ---
 
@@ -48,16 +50,18 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 ## Key Features
 
 - **Streaming & Discovery**
-  - Home feed with Quick Picks, Trending, and personalized recommendations.
+  - **Sonora Vibes** vertical video discovery feed with taste-based curation and neighbor pre-caching.
+  - Home feed with *Paling Sering Diputar*, *Artis Favoritmu*, *Lagu Disukai*, Quick Picks, and Trending.
   - Real-time search across songs, albums, artists, and playlists via InnerTube & NewPipeExtractor.
   - Auto Radio queue continuation and Skip Silence via Media3 ExoPlayer.
 
-- **Full Player Experience**
-  - **Cover | Video** mode toggle with strict Official Music Video matching and animated Ken Burns **Motion Canvas** fallback when no official MV is available.
+- **Full Player & Driving Experience**
+  - Inverted-U (`∩`) control dock with wavy Play/Pause squircle, Skip 5s/10s, and automatic Crossfade.
+  - **Cover | Video** mode toggle with strict Official Music Video matching and animated Ken Burns **Motion Canvas** fallback.
+  - **Driving Mode** with high-contrast oversized controls (`KEEP_SCREEN_ON`) and **Desktop Mode** 2-panel landscape layout.
   - Pre-resolution of active and upcoming track videos for fast mode switching.
-  - Adaptive dark foreground contrast in Video mode across both Light and Dark themes.
   - Smooth shared-element album art transition into Synced Lyrics view.
-  - Squiggly progress bar, Sleep Timer, Queue drag-and-drop reordering, and Floating Mini Player.
+  - Squiggly progress bar, Smart Sleep Timer (10s fade-out & *End of Track*), Queue drag-and-drop reordering, and Floating Mini Player.
 
 - **Synced Lyrics & Lyric Cards**
   - Multi-stage LRCLIB lookup (exact match, stripped-title + primary artist, bilingual Latin fallback) with `Classic` and `Apple Music` lyrics styles.
@@ -68,9 +72,11 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
   - Parallel chunked HTTP `Range` downloading saved directly to `Downloads/Sonora` via `MediaStore`.
   - Real-time circular progress indicators and downloaded badges across Home, Search, Playlist Detail, and Library.
 
-- **Library, Analytics & Backup**
+- **Library, Analytics, Wrapped & Widgets**
+  - **Sonora Wrapped** annual 8-slide Story + visual-first **Recap Hub** (Dec 1 – Jan 15) with multi-year playlist archives and Gallery/Share export.
+  - **Material You Home Screen Widgets** (`4×1` Compact, `4×2` Expanded with live progress, `2×2` Quick Mix).
+  - Listening Analytics dashboard with weekly bar charts, time-of-day distribution, Genre Kesukaan, top artists, and top tracks.
   - Redesigned `Liked Songs` and `Downloaded` views with hero summary cards, docked bottom search bar, and sort popover (`Default`, `Judul A–Z`, `Artis A–Z`).
-  - Listening Analytics dashboard with weekly bar charts, time-of-day distribution, top artists, and top tracks.
   - Local `.sonora` backup & restore (playlists, liked songs, listening history, and theme preferences without storing login credentials), accessible in Settings and Onboarding.
   - Material You theming with Light / Dark / AMOLED Black modes, System Dynamic Color, Artwork Dynamic Color, and custom seed color presets.
 

@@ -117,11 +117,9 @@ class NowPlayingViewModel @Inject constructor(
                         _videoStreamUrl.value = url
                     }
                 }
-            if (_isVideoMode.value) {
-                val st = playerConnection.state.value
-                st.queue.getOrNull(st.currentIndex + 1)?.let { next ->
-                    repository.resolveMusicVideoStreamUrl(next.videoId, next.title, next.artist)
-                }
+            val st = playerConnection.state.value
+            st.queue.getOrNull(st.currentIndex + 1)?.let { next ->
+                repository.resolveMusicVideoStreamUrl(next.videoId, next.title, next.artist)
             }
         }
     }
@@ -137,7 +135,9 @@ class NowPlayingViewModel @Inject constructor(
 
     private suspend fun fetchLyrics(song: Song) {
         _lyricsState.update { it.copy(isLoading = true, error = null) }
-        lrcLibClient.getLyrics(song.title, song.artist, song.durationMs)
+        val effectiveDuration = song.durationMs.takeIf { it > 0L }
+            ?: playerConnection.state.value.durationMs
+        lrcLibClient.getLyrics(song.title, song.artist, effectiveDuration)
             .onSuccess { lyrics ->
                 _lyricsState.update { it.copy(isLoading = false, result = lyrics) }
             }
@@ -222,6 +222,12 @@ class NowPlayingViewModel @Inject constructor(
 
     fun togglePlayPause() = playerConnection.togglePlayPause()
     fun seekTo(ms: Long) = playerConnection.seekTo(ms)
+    fun seekBy(deltaMs: Long) {
+        val dur = playerConnection.state.value.durationMs
+        val current = playerConnection.positionMs.value
+        val target = if (dur > 0L) (current + deltaMs).coerceIn(0L, dur) else (current + deltaMs).coerceAtLeast(0L)
+        playerConnection.seekTo(target)
+    }
     fun skipNext() = playerConnection.skipNext()
     fun skipPrevious() = playerConnection.skipPrevious()
     fun toggleShuffle() = playerConnection.toggleShuffle()

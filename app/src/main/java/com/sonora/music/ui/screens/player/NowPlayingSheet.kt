@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.compose.material.icons.rounded.DirectionsCar
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -65,8 +67,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
@@ -76,6 +81,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
@@ -119,6 +126,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -157,13 +167,20 @@ import com.sonora.music.ui.components.rememberPlayerSharedElementModifier
 import com.sonora.music.ui.theme.ArtworkColorExtractor
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 import com.sonora.music.util.ArtistNameSplitter
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun NowPlayingScreen(
     onCollapse: () -> Unit,
     onArtistClick: (String) -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     viewModel: NowPlayingViewModel = hiltViewModel(),
@@ -189,6 +206,7 @@ fun NowPlayingScreen(
 
     var showLyrics by remember { mutableStateOf(false) }
     var isDesktopMode by remember { mutableStateOf(false) }
+    var isDrivingMode by remember { mutableStateOf(false) }
     val isVideoMode by viewModel.isVideoMode.collectAsStateWithLifecycle()
     var showQueueSheet by remember { mutableStateOf(false) }
     var showAudioTimerSheet by remember { mutableStateOf(false) }
@@ -205,6 +223,23 @@ fun NowPlayingScreen(
         if (playbackState.currentIndex != lastTrackIndex) {
             trackChangeDirection = if (playbackState.currentIndex > lastTrackIndex) 1 else -1
             lastTrackIndex = playbackState.currentIndex
+        }
+    }
+
+    BackHandler(enabled = isDrivingMode) {
+        isDrivingMode = false
+    }
+
+    DisposableEffect(isDrivingMode) {
+        val activity = context.findActivity()
+        if (activity != null && isDrivingMode) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            val act = context.findActivity()
+            if (act != null && isDrivingMode) {
+                act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
     }
 
@@ -268,9 +303,60 @@ fun NowPlayingScreen(
         animatedVisibilityScope = animatedVisibilityScope,
     )
     val videoStreamUrl by viewModel.videoStreamUrl.collectAsStateWithLifecycle()
-    LaunchedEffect(isVideoMode, song.videoId) {
-        if (isVideoMode) {
-            viewModel.loadVideoForSong(song)
+    val videoPlayer = remember(context) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(1_500, 5_000, 500, 1_000)
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_ONE
+            }
+    }
+    var isVideoReady by remember(song.videoId, videoStreamUrl) { mutableStateOf(false) }
+    DisposableEffect(videoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                isVideoReady = true
+            }
+        }
+        videoPlayer.addListener(listener)
+        onDispose {
+            videoPlayer.removeListener(listener)
+            videoPlayer.release()
+        }
+    }
+    LaunchedEffect(videoStreamUrl) {
+        isVideoReady = false
+        val url = videoStreamUrl
+        if (!url.isNullOrBlank()) {
+            videoPlayer.setMediaItem(MediaItem.fromUri(url))
+            videoPlayer.prepare()
+            videoPlayer.seekTo(viewModel.positionMs.value)
+            videoPlayer.playWhenReady = isVideoMode && playbackState.isPlaying
+        } else {
+            videoPlayer.stop()
+            videoPlayer.clearMediaItems()
+        }
+    }
+    LaunchedEffect(isVideoMode, playbackState.isPlaying) {
+        if (isVideoMode && !videoStreamUrl.isNullOrBlank()) {
+            val targetPos = viewModel.positionMs.value
+            if (kotlin.math.abs(videoPlayer.currentPosition - targetPos) > 600L) {
+                videoPlayer.seekTo(targetPos)
+            }
+        }
+        videoPlayer.playWhenReady = isVideoMode && playbackState.isPlaying
+    }
+    val currentAudioPosForVideo by viewModel.positionMs.collectAsStateWithLifecycle()
+    LaunchedEffect(currentAudioPosForVideo) {
+        if (!videoStreamUrl.isNullOrBlank()) {
+            val driftThreshold = if (isVideoMode) 1_200L else 5_000L
+            if (kotlin.math.abs(videoPlayer.currentPosition - currentAudioPosForVideo) > driftThreshold) {
+                videoPlayer.seekTo(currentAudioPosForVideo)
+            }
         }
     }
     val effectiveArtists = remember(song.artist, resolvedArtists) {
@@ -347,8 +433,9 @@ fun NowPlayingScreen(
                 VideoCanvasBackground(
                     song = song,
                     videoStreamUrl = videoStreamUrl,
+                    videoPlayer = videoPlayer,
+                    isVideoReady = isVideoReady,
                     isPlaying = playbackState.isPlaying,
-                    positionMsFlow = viewModel.positionMs,
                     showLyricsScrim = showLyrics,
                     includeGradientScrim = true,
                 )
@@ -386,15 +473,30 @@ fun NowPlayingScreen(
 
             MaterialTheme(colorScheme = effectiveColorScheme) {
                 CompositionLocalProvider(LocalContentColor provides effectiveColorScheme.onSurface) {
-                    if (showDesktopLayout) {
+                    if (isDrivingMode) {
+                        NowPlayingDrivingLayout(
+                            song = song,
+                            playbackState = playbackState,
+                            isLiked = isLiked,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipPrevious = viewModel::skipPrevious,
+                            onSkipNext = viewModel::skipNext,
+                            onToggleLike = { viewModel.toggleLike(song, isLiked) },
+                            onToggleShuffle = viewModel::toggleShuffle,
+                            onExitDriving = { isDrivingMode = false },
+                        )
+                    } else if (showDesktopLayout) {
                         NowPlayingDesktopLayout(
                             song = song,
                             effectiveArtists = effectiveArtists,
                             playbackState = playbackState,
                             lyricsState = lyricsState,
                             lyricsStyle = settings.lyricsStyle,
+                            lyricsOffsetMs = settings.lyricsOffsetMs,
                             isVideoMode = isVideoMode,
                             videoStreamUrl = videoStreamUrl,
+                            videoPlayer = videoPlayer,
+                            isVideoReady = isVideoReady,
                             sharedArtModifier = miniToFullArtModifier,
                             isDownloaded = isDownloaded,
                             isDownloading = isDownloading,
@@ -487,6 +589,7 @@ fun NowPlayingScreen(
                                                     positionMsFlow = viewModel.positionMs,
                                                     onSeekTo = viewModel::seekTo,
                                                     lyricsStyle = settings.lyricsStyle,
+                                                    lyricsOffsetMs = settings.lyricsOffsetMs,
                                                     isPlaying = playbackState.isPlaying,
                                                     songTitle = song.title,
                                                     songArtist = song.artist,
@@ -602,7 +705,7 @@ fun NowPlayingScreen(
                                     .padding(horizontal = 20.dp, vertical = spacing.spaceSm),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Spacer(modifier = Modifier.height(if (!showLyrics && !isVideoMode) 22.dp else spacing.spaceXs))
+                                Spacer(modifier = Modifier.height(12.dp))
 
                 // 3. Track Metadata + Download + Like
                 Row(
@@ -710,119 +813,242 @@ fun NowPlayingScreen(
 
                 Spacer(modifier = Modifier.height(spacing.spaceMd))
 
-                // 5. Expressive Pill Control Dock
+                // 5. Expressive Inverted-U Control Dock (Connected Shuffle/Skip & Repeat/Skip + Wavy Play/Pause)
                 val playButtonWidth by animateDpAsState(
-                    targetValue = if (playbackState.isPlaying) 88.dp else 70.dp,
+                    targetValue = if (playbackState.isPlaying) 88.dp else 68.dp,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMediumLow,
                     ),
                     label = "play_button_width",
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                        alpha = if (isVideoMode) 0.72f else 0.92f,
+                val playSquircleExp by animateFloatAsState(
+                    targetValue = if (playbackState.isPlaying) 4.2f else 2.0f,
+                    animationSpec = tween(durationMillis = 320),
+                    label = "play_squircle_exp",
+                )
+                val playWaveAmp by animateFloatAsState(
+                    targetValue = if (playbackState.isPlaying) 2.4f else 0f,
+                    animationSpec = tween(durationMillis = 320),
+                    label = "play_wave_amp",
+                )
+                val playWaveTransition = rememberInfiniteTransition(label = "play_wave_phase")
+                val playWavePhase by playWaveTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = (2f * PI).toFloat(),
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 2_400, easing = androidx.compose.animation.core.LinearEasing),
+                        repeatMode = RepeatMode.Restart,
                     ),
-                    tonalElevation = 2.dp,
+                    label = "play_wave_phase_val",
+                )
+                val playWavyShape = WavySquircleShape(
+                    exponent = playSquircleExp,
+                    waveAmplitudeDp = playWaveAmp,
+                    waveCount = 12,
+                    phaseRad = if (playbackState.isPlaying) playWavePhase else 0f,
+                )
+
+                val skipMs = settings.skipIntervalSec * 1_000L
+                val replayIcon = if (settings.skipIntervalSec == 5) Icons.Filled.Replay5 else Icons.Filled.Replay10
+                val forwardIcon = if (settings.skipIntervalSec == 5) Icons.Filled.Forward5 else Icons.Filled.Forward10
+                val dockBgColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                    alpha = if (isVideoMode) 0.72f else 0.92f,
+                )
+                val dockTopShape = RoundedCornerShape(
+                    topStart = 40.dp,
+                    topEnd = 40.dp,
+                    bottomStart = 12.dp,
+                    bottomEnd = 12.dp,
+                )
+                val connectedBottomShape = RoundedCornerShape(
+                    topStart = 8.dp,
+                    topEnd = 8.dp,
+                    bottomStart = 28.dp,
+                    bottomEnd = 28.dp,
+                )
+
+                Column(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    // Top connected pill: Shuffle — Prev — Wavy Play/Pause — Next — Repeat
+                    Surface(
+                        shape = dockTopShape,
+                        color = dockBgColor,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (playbackState.shuffleEnabled) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                },
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = viewModel::toggleShuffle),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Shuffle,
+                                        contentDescription = "Acak antrean",
+                                        tint = if (playbackState.shuffleEnabled) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    trackChangeDirection = -1
+                                    viewModel.skipPrevious()
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .then(miniToFullPrevModifier),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipPrevious,
+                                    contentDescription = "Lagu sebelumnya",
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+
+                            val playInteraction = remember { MutableInteractionSource() }
+                            FilledIconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.togglePlayPause()
+                                },
+                                interactionSource = playInteraction,
+                                shape = playWavyShape,
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier
+                                    .height(68.dp)
+                                    .width(playButtonWidth)
+                                    .then(miniToFullPlayModifier)
+                                    .expressivePressScale(playInteraction, pressedScale = 0.92f),
+                            ) {
+                                Icon(
+                                    imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = if (playbackState.isPlaying) "Jeda lagu" else "Putar lagu",
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    trackChangeDirection = 1
+                                    viewModel.skipNext()
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .then(miniToFullNextModifier),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipNext,
+                                    contentDescription = "Lagu berikutnya",
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = if (playbackState.repeatMode != Player.REPEAT_MODE_OFF) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                },
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = viewModel::cycleRepeatMode),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    val repeatIcon = if (playbackState.repeatMode == Player.REPEAT_MODE_ONE) {
+                                        Icons.Filled.RepeatOne
+                                    } else {
+                                        Icons.Filled.Repeat
+                                    }
+                                    Icon(
+                                        imageVector = repeatIcon,
+                                        contentDescription = "Mode ulang",
+                                        tint = if (playbackState.repeatMode != Player.REPEAT_MODE_OFF) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(3.dp))
+
+                    // Bottom legs of inverted-U: Skip Backward under Shuffle & Skip Forward under Repeat
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        IconButton(onClick = viewModel::toggleShuffle) {
-                            Icon(
-                                imageVector = Icons.Filled.Shuffle,
-                                contentDescription = "Acak antrean",
-                                tint = if (playbackState.shuffleEnabled) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                trackChangeDirection = -1
-                                viewModel.skipPrevious()
-                            },
+                        Surface(
+                            shape = connectedBottomShape,
+                            color = dockBgColor,
                             modifier = Modifier
-                                .size(48.dp)
-                                .then(miniToFullPrevModifier),
+                                .size(width = 56.dp, height = 52.dp)
+                                .clip(connectedBottomShape)
+                                .clickable { viewModel.seekBy(-skipMs) },
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipPrevious,
-                                contentDescription = "Lagu sebelumnya",
-                                modifier = Modifier.size(30.dp),
-                            )
-                        }
-
-                        val playInteraction = remember { MutableInteractionSource() }
-                        FilledIconButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                viewModel.togglePlayPause()
-                            },
-                            interactionSource = playInteraction,
-                            shape = RoundedCornerShape(playButtonCorner),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            modifier = Modifier
-                                .height(68.dp)
-                                .width(playButtonWidth)
-                                .then(miniToFullPlayModifier)
-                                .expressivePressScale(playInteraction, pressedScale = 0.92f),
-                        ) {
-                            Icon(
-                                imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (playbackState.isPlaying) "Jeda lagu" else "Putar lagu",
-                                modifier = Modifier.size(34.dp),
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                trackChangeDirection = 1
-                                viewModel.skipNext()
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .then(miniToFullNextModifier),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipNext,
-                                contentDescription = "Lagu berikutnya",
-                                modifier = Modifier.size(30.dp),
-                            )
-                        }
-
-                        IconButton(onClick = viewModel::cycleRepeatMode) {
-                            val repeatIcon = if (playbackState.repeatMode == Player.REPEAT_MODE_ONE) {
-                                Icons.Filled.RepeatOne
-                            } else {
-                                Icons.Filled.Repeat
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = replayIcon,
+                                    contentDescription = "Mundur ${settings.skipIntervalSec} detik",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(26.dp),
+                                )
                             }
-                            Icon(
-                                imageVector = repeatIcon,
-                                contentDescription = "Mode ulang",
-                                tint = if (playbackState.repeatMode != Player.REPEAT_MODE_OFF) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
+                        }
+
+                        Surface(
+                            shape = connectedBottomShape,
+                            color = dockBgColor,
+                            modifier = Modifier
+                                .size(width = 56.dp, height = 52.dp)
+                                .clip(connectedBottomShape)
+                                .clickable { viewModel.seekBy(skipMs) },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = forwardIcon,
+                                    contentDescription = "Maju ${settings.skipIntervalSec} detik",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(if (showLyrics) spacing.spaceMd else 48.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // 6. Bottom Utility Row
                 Row(
@@ -931,12 +1157,21 @@ fun NowPlayingScreen(
                                     }
                                 }
                             }
-                            IconButton(onClick = { showAudioTimerSheet = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = "Opsi audio & timer",
-                                    tint = topTint,
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { isDrivingMode = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DirectionsCar,
+                                        contentDescription = "Mode Berkendara",
+                                        tint = topTint,
+                                    )
+                                }
+                                IconButton(onClick = { showAudioTimerSheet = true }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = "Opsi audio & timer",
+                                        tint = topTint,
+                                    )
+                                }
                             }
                         }
 
@@ -1432,6 +1667,31 @@ fun NowPlayingScreen(
                                     onCheckedChange = viewModel::setAutoRadio,
                                 )
                             }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
+                            OptionsSheetRow(
+                                icon = Icons.Filled.GraphicEq,
+                                title = "Equalizer, Bass Boost & Kecepatan",
+                                onClick = {
+                                    showAudioTimerSheet = false
+                                    onCollapse()
+                                    onOpenEqualizer()
+                                },
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
+                            OptionsSheetRow(
+                                icon = Icons.Rounded.DirectionsCar,
+                                title = "Mode Berkendara (Tombol Besar)",
+                                onClick = {
+                                    showAudioTimerSheet = false
+                                    isDrivingMode = true
+                                },
+                            )
                         }
                     }
 
@@ -1690,6 +1950,42 @@ private fun OptionsSheetRow(
     }
 }
 
+/** Morphing superellipse shape with animated wavy perimeter for the Play/Pause button. */
+private class WavySquircleShape(
+    private val exponent: Float,
+    private val waveAmplitudeDp: Float,
+    private val waveCount: Int,
+    private val phaseRad: Float,
+) : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): Outline {
+        val ampPx = with(density) { waveAmplitudeDp.dp.toPx() }
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val rx = (size.width / 2f - ampPx).coerceAtLeast(1f)
+        val ry = (size.height / 2f - ampPx).coerceAtLeast(1f)
+        val expInv = 2f / exponent.coerceAtLeast(1f)
+        val steps = 120
+        val path = Path()
+        for (i in 0 until steps) {
+            val theta = (2.0 * PI * i / steps).toFloat()
+            val c = cos(theta)
+            val s = sin(theta)
+            val baseX = sign(c) * abs(c).pow(expInv) * rx
+            val baseY = sign(s) * abs(s).pow(expInv) * ry
+            val wave = sin(theta * waveCount + phaseRad) * ampPx
+            val x = cx + baseX + c * wave
+            val y = cy + baseY + s * wave
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
 /** Floating corner button to enter Desktop/Landscape player layout. */
 @Composable
 private fun DesktopModeCornerButton(
@@ -1720,13 +2016,13 @@ private fun DesktopModeCornerButton(
 private fun VideoCanvasBackground(
     song: com.sonora.music.domain.model.Song,
     videoStreamUrl: String?,
+    videoPlayer: ExoPlayer,
+    isVideoReady: Boolean,
     isPlaying: Boolean,
-    positionMsFlow: kotlinx.coroutines.flow.StateFlow<Long>,
     showLyricsScrim: Boolean,
     includeGradientScrim: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val infiniteTransition = rememberInfiniteTransition(label = "canvasMotion")
     val canvasScale by infiniteTransition.animateFloat(
         initialValue = 1.04f,
@@ -1752,54 +2048,24 @@ private fun VideoCanvasBackground(
             )
         }
 
-        val videoPlayer = remember(context) {
-            val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(1_500, 5_000, 500, 1_000)
-                .build()
-            ExoPlayer.Builder(context)
-                .setLoadControl(loadControl)
-                .build()
-                .apply {
-                    volume = 0f
-                    repeatMode = Player.REPEAT_MODE_ONE
-                }
-        }
-        DisposableEffect(videoPlayer) {
-            onDispose { videoPlayer.release() }
-        }
-        LaunchedEffect(videoStreamUrl) {
-            val url = videoStreamUrl
-            if (!url.isNullOrBlank()) {
-                videoPlayer.setMediaItem(MediaItem.fromUri(url))
-                videoPlayer.prepare()
-                videoPlayer.seekTo(positionMsFlow.value)
-                videoPlayer.playWhenReady = isPlaying
-            } else {
-                videoPlayer.stop()
-                videoPlayer.clearMediaItems()
-            }
-        }
-        LaunchedEffect(isPlaying) {
-            videoPlayer.playWhenReady = isPlaying
-        }
-        val currentAudioPos by positionMsFlow.collectAsStateWithLifecycle()
-        LaunchedEffect(currentAudioPos) {
-            if (!videoStreamUrl.isNullOrBlank() &&
-                kotlin.math.abs(videoPlayer.currentPosition - currentAudioPos) > 1_200L
-            ) {
-                videoPlayer.seekTo(currentAudioPos)
-            }
-        }
+        val videoAlpha by animateFloatAsState(
+            targetValue = if (isVideoReady && !videoStreamUrl.isNullOrBlank()) 1f else 0f,
+            animationSpec = tween(durationMillis = 320),
+            label = "videoReadyAlpha",
+        )
         if (!videoStreamUrl.isNullOrBlank()) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         player = videoPlayer
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = videoAlpha },
             )
         }
         if (includeGradientScrim) {
@@ -1834,8 +2100,11 @@ private fun NowPlayingDesktopLayout(
     playbackState: com.sonora.music.player.PlaybackUiState,
     lyricsState: LyricsUiState,
     lyricsStyle: com.sonora.music.data.local.LyricsStyle,
+    lyricsOffsetMs: Long,
     isVideoMode: Boolean,
     videoStreamUrl: String?,
+    videoPlayer: ExoPlayer,
+    isVideoReady: Boolean,
     sharedArtModifier: Modifier = Modifier,
     isDownloaded: Boolean,
     isDownloading: Boolean,
@@ -1873,8 +2142,9 @@ private fun NowPlayingDesktopLayout(
                     VideoCanvasBackground(
                         song = song,
                         videoStreamUrl = videoStreamUrl,
+                        videoPlayer = videoPlayer,
+                        isVideoReady = isVideoReady,
                         isPlaying = playbackState.isPlaying,
-                        positionMsFlow = positionMsFlow,
                         showLyricsScrim = false,
                         includeGradientScrim = false,
                     )
@@ -2089,6 +2359,7 @@ private fun NowPlayingDesktopLayout(
                     positionMsFlow = positionMsFlow,
                     onSeekTo = onSeekTo,
                     lyricsStyle = lyricsStyle,
+                    lyricsOffsetMs = lyricsOffsetMs,
                     isPlaying = playbackState.isPlaying,
                 )
             }

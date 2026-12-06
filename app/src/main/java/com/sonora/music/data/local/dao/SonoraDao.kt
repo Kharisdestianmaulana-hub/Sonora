@@ -79,6 +79,16 @@ interface SonoraDao {
     @Query("SELECT * FROM playlists WHERE playlistId = :playlistId LIMIT 1")
     suspend fun getPlaylistWithSongs(playlistId: String): PlaylistWithSongs?
 
+    @Query(
+        """
+        SELECT songs.* FROM songs
+        INNER JOIN playlist_song_cross_ref ON songs.videoId = playlist_song_cross_ref.videoId
+        WHERE playlist_song_cross_ref.playlistId = :playlistId
+        ORDER BY playlist_song_cross_ref.position ASC
+        """
+    )
+    suspend fun getPlaylistSongsOrdered(playlistId: String): List<SongEntity>
+
     @Query("SELECT query FROM search_history ORDER BY timestamp DESC LIMIT 20")
     fun observeSearchHistory(): Flow<List<String>>
 

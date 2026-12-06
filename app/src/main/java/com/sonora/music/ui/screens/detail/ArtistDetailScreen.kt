@@ -99,6 +99,11 @@ fun ArtistDetailScreen(
         viewModel.load(browseIdOrName)
     }
 
+    val prefetchSong = com.sonora.music.ui.components.LocalSongPrefetcher.current
+    LaunchedEffect(uiState.detail?.topSongs?.firstOrNull()?.videoId) {
+        uiState.detail?.topSongs?.take(2)?.forEach { prefetchSong(it.videoId) }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -127,7 +132,7 @@ fun ArtistDetailScreen(
 
             else -> {
                 val detail = uiState.detail!!
-                val bottomPadding = if (hasMiniPlayer) 88.dp else spacing.spaceLg
+                val bottomPadding = if (hasMiniPlayer) 184.dp else 112.dp
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -148,16 +153,43 @@ fun ArtistDetailScreen(
 
                     if (detail.topSongs.isNotEmpty()) {
                         item(key = "songs_header") {
-                            ExpressiveSectionHeader(
-                                title = "Lagu Populer",
-                                badge = "${detail.topSongs.size} lagu",
-                                modifier = Modifier.padding(
-                                    start = spacing.spaceLg,
-                                    end = spacing.spaceLg,
-                                    top = spacing.spaceMd,
-                                    bottom = spacing.spaceSm,
-                                ),
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = spacing.spaceLg,
+                                        end = spacing.spaceLg,
+                                        top = spacing.spaceMd,
+                                        bottom = spacing.spaceSm,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                ExpressiveSectionHeader(
+                                    title = "Lagu Populer",
+                                    badge = "${detail.topSongs.size} lagu",
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                val allSongsBrowseId = detail.songsBrowseId
+                                if (!allSongsBrowseId.isNullOrBlank()) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { onOpenAlbum(allSongsBrowseId) },
+                                    ) {
+                                        Text(
+                                            text = "Lihat Semua",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                         itemsIndexed(
                             items = detail.topSongs,

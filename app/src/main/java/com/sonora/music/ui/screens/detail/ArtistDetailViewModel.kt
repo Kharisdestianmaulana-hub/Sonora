@@ -55,8 +55,52 @@ class ArtistDetailViewModel @Inject constructor(
     fun playAll(shuffle: Boolean = false) {
         val detail = _uiState.value.detail ?: return
         if (detail.topSongs.isEmpty()) return
-        val queue = if (shuffle) detail.topSongs.shuffled() else detail.topSongs
-        playerConnection.playQueue(queue, startIndex = 0, sourceLabel = detail.name)
+        if (!shuffle || detail.songsBrowseId.isNullOrBlank()) {
+            val queue = if (shuffle) {
+                detail.topSongs.shuffled(kotlin.random.Random(System.nanoTime()))
+            } else {
+                detail.topSongs
+            }
+            playerConnection.playQueue(
+                songs = queue,
+                startIndex = 0,
+                sourceLabel = detail.name,
+                isShuffled = shuffle,
+                originalOrder = if (shuffle) detail.topSongs else null,
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            playerConnection.setPreparingQueue(true, detail.name)
+            try {
+                var allSongs = detail.topSongs
+                val songsDetail = repository.getBrowseDetail(detail.songsBrowseId).getOrNull()
+                if (songsDetail != null && songsDetail.songs.isNotEmpty()) {
+                    var collected = songsDetail.songs
+                    var token = songsDetail.continuationToken
+                    var pages = 0
+                    while (!token.isNullOrBlank() && pages < 10) {
+                        val next = repository.getBrowseContinuation(token).getOrNull() ?: break
+                        if (next.first.isEmpty()) break
+                        collected = collected + next.first
+                        token = next.second
+                        pages++
+                    }
+                    allSongs = collected
+                }
+                val queue = allSongs.shuffled(kotlin.random.Random(System.nanoTime()))
+                playerConnection.playQueue(
+                    songs = queue,
+                    startIndex = 0,
+                    sourceLabel = detail.name,
+                    isShuffled = true,
+                    originalOrder = allSongs,
+                )
+            } finally {
+                playerConnection.setPreparingQueue(false)
+            }
+        }
     }
 
     fun playSong(index: Int) {

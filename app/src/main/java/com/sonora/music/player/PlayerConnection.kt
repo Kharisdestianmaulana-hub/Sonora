@@ -16,6 +16,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.sonora.music.data.local.SettingsDataStore
+import com.sonora.music.widget.SonoraWidgetUpdater
+import dagger.Lazy
 import com.sonora.music.domain.model.SearchFilter
 import com.sonora.music.domain.model.SearchItem
 import com.sonora.music.domain.model.Song
@@ -68,6 +70,7 @@ data class PlaybackUiState(
     val isPlaying: Boolean = false,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
+    val isPreparingQueue: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val playbackSourceLabel: String = "Sonora",
     val skipSilenceEnabled: Boolean = false,
@@ -83,6 +86,7 @@ class PlayerConnection @Inject constructor(
     private val repository: MusicRepository,
     private val settingsDataStore: SettingsDataStore,
     private val json: Json,
+    private val widgetUpdater: Lazy<SonoraWidgetUpdater>,
 ) {
     private data class ActiveListeningSession(
         val song: Song,
@@ -112,6 +116,16 @@ class PlayerConnection @Inject constructor(
         scope.launch {
             settingsDataStore.settingsFlow.collect { settings ->
                 analyticsEnabled = settings.analyticsEnabled
+            }
+        }
+        scope.launch {
+            _state.collect { state ->
+                widgetUpdater.get().scheduleUpdate(state, _positionMs.value)
+            }
+        }
+        scope.launch {
+            repository.observeLikedSongs().collect {
+                widgetUpdater.get().scheduleUpdate(_state.value, _positionMs.value)
             }
         }
         connect()
@@ -213,6 +227,7 @@ class PlayerConnection @Inject constructor(
         if (positionJob?.isActive == true) return
         positionJob = scope.launch {
             var lastPersistAtMs = 0L
+            var lastWidgetUpdateAtMs = 0L
             while (isActive) {
                 val mc = controller ?: break
                 val pos = mc.currentPosition.coerceAtLeast(0L)
@@ -222,6 +237,10 @@ class PlayerConnection @Inject constructor(
                     _state.update { it.copy(durationMs = dur) }
                 }
                 val now = android.os.SystemClock.elapsedRealtime()
+                if (mc.isPlaying && now - lastWidgetUpdateAtMs >= 1_000L) {
+                    lastWidgetUpdateAtMs = now
+                    widgetUpdater.get().scheduleUpdate(_state.value, pos)
+                }
                 if (mc.isPlaying && now - lastPersistAtMs >= 3_000L) {
                     lastPersistAtMs = now
                     persistLastPlayback(mc)
@@ -285,29 +304,58 @@ class PlayerConnection @Inject constructor(
         }
     }
 
+    fun setPreparingQueue(preparing: Boolean, sourceLabel: String? = null) {
+        _state.update {
+            it.copy(
+                isPreparingQueue = preparing,
+                playbackSourceLabel = sourceLabel ?: it.playbackSourceLabel,
+            )
+        }
+    }
+
+    fun prefetchAudio(videoId: String) {
+        if (videoId.isBlank()) return
+        scope.launch {
+            runCatching { repository.resolveAudioStream(videoId) }
+        }
+    }
+
     fun playSong(song: Song, sourceLabel: String = "Sonora") {
         playQueue(listOf(song), startIndex = 0, sourceLabel = sourceLabel)
     }
 
-    fun playQueue(songs: List<Song>, startIndex: Int = 0, sourceLabel: String = "Sonora") {
+    fun playQueue(
+        songs: List<Song>,
+        startIndex: Int = 0,
+        sourceLabel: String = "Sonora",
+        isShuffled: Boolean = false,
+        originalOrder: List<Song>? = null,
+    ) {
         val mc = controller ?: return
         if (songs.isEmpty()) return
-        unshuffledQueue = null
+        unshuffledQueue = if (isShuffled) (originalOrder ?: songs) else null
         val items = songs.map { it.toMediaItem() }
         _state.update {
             it.copy(
                 playbackSourceLabel = sourceLabel,
-                shuffleEnabled = false,
+                shuffleEnabled = isShuffled,
+                isPreparingQueue = false,
                 playbackError = null,
             )
         }
         val safeIndex = startIndex.coerceIn(items.indices)
+        mc.stop()
         mc.setMediaItems(items, safeIndex, 0L)
         mc.prepare()
         mc.play()
         songs.getOrNull(safeIndex)?.let { song ->
             scope.launch { runCatching { repository.recordRecentlyPlayed(song) } }
         }
+        // Pre-warm upcoming N+1 and N+2 tracks immediately
+        listOfNotNull(
+            songs.getOrNull(safeIndex + 1)?.videoId,
+            songs.getOrNull(safeIndex + 2)?.videoId,
+        ).forEach(::prefetchAudio)
     }
 
     fun playNext(song: Song) {
@@ -425,7 +473,7 @@ class PlayerConnection @Inject constructor(
             val restItems = (0 until count)
                 .filter { it != currentIdx }
                 .map { mc.getMediaItemAt(it) }
-                .shuffled()
+                .shuffled(kotlin.random.Random(System.nanoTime()))
 
             if (currentIdx + 1 < count) {
                 mc.removeMediaItems(currentIdx + 1, count)
@@ -484,17 +532,24 @@ class PlayerConnection @Inject constructor(
 
     fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
+        controller?.volume = 1f
         val totalMs = minutes * 60_000L
+        val fadeDurationMs = 10_000L
         _state.update { it.copy(sleepTimerRemainingMs = totalMs, sleepAfterCurrentTrack = false) }
         sleepTimerJob = scope.launch {
             var remaining = totalMs
             while (remaining > 0L && isActive) {
-                delay(1_000L)
-                remaining = (remaining - 1_000L).coerceAtLeast(0L)
+                delay(500L)
+                remaining = (remaining - 500L).coerceAtLeast(0L)
                 _state.update { it.copy(sleepTimerRemainingMs = remaining) }
+                if (remaining <= fadeDurationMs) {
+                    val fraction = (remaining.toFloat() / fadeDurationMs.toFloat()).coerceIn(0.05f, 1f)
+                    controller?.volume = fraction
+                }
             }
             if (isActive) {
                 controller?.pause()
+                controller?.volume = 1f
                 _state.update { it.copy(sleepTimerRemainingMs = null) }
             }
         }
@@ -502,12 +557,14 @@ class PlayerConnection @Inject constructor(
 
     fun setSleepAfterCurrentTrack() {
         sleepTimerJob?.cancel()
+        controller?.volume = 1f
         _state.update { it.copy(sleepTimerRemainingMs = null, sleepAfterCurrentTrack = true) }
     }
 
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        controller?.volume = 1f
         _state.update { it.copy(sleepTimerRemainingMs = null, sleepAfterCurrentTrack = false) }
     }
 

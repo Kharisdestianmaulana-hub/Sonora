@@ -52,8 +52,14 @@ class LibraryViewModel @Inject constructor(
 
     fun playCollection(songs: List<Song>, shuffle: Boolean, sourceLabel: String) {
         if (songs.isEmpty()) return
-        val queue = if (shuffle) songs.shuffled() else songs
-        playerConnection.playQueue(queue, startIndex = 0, sourceLabel = sourceLabel)
+        val queue = if (shuffle) songs.shuffled(kotlin.random.Random(System.nanoTime())) else songs
+        playerConnection.playQueue(
+            songs = queue,
+            startIndex = 0,
+            sourceLabel = sourceLabel,
+            isShuffled = shuffle,
+            originalOrder = if (shuffle) songs else null,
+        )
     }
 
     fun playPlaylist(playlist: Playlist) {

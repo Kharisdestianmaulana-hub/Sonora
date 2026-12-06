@@ -36,7 +36,7 @@ interface MusicRepository {
     fun observePlaylists(): Flow<List<Playlist>>
     fun observeRecentlyPlayed(limit: Int = 30): Flow<List<Song>>
     suspend fun recordRecentlyPlayed(song: Song)
-    suspend fun createLocalPlaylist(name: String): String
+    suspend fun createLocalPlaylist(name: String, coverUrl: String? = null): String
     suspend fun addSongToPlaylist(playlistId: String, song: Song)
     suspend fun removeSongFromPlaylist(playlistId: String, videoId: String)
     suspend fun deletePlaylist(playlistId: String)

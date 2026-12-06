@@ -2,6 +2,18 @@
 
 All notable changes to **Sonora** are documented in this file.
 
+## [1.2.0] - 2026-12-06
+
+### Added
+- **Sonora Vibes:** Full-screen vertical video music discovery feed (`VerticalPager`) with taste-based & anti-junk curation, chorus-hook start (~35%), muted MV visuals paired cleanly with recommended track audio, and `SimpleCache` neighbor pre-caching.
+- **Sonora Wrapped & Recap Hub (Dec 1 – Jan 15):** Animated 8-slide Material You Expressive Story with auto-advance & Play/Pause control, per-slide Gallery export, Sonora-branded share cards, Top 100 local playlist saving with year-distinctive covers, and a visual-first **Recap Hub** with multi-year playlist archives.
+- **Genre Analytics:** Hybrid local + iTunes `primaryGenreName` genre classification across Analytics and Wrapped.
+- **Material You Home Screen Widgets:** `4×1` Compact, `4×2` Expanded (with real-time progress bar & idle Quick Actions), and `2×2` Quick Mix widgets adapting dynamically to system wallpaper colors.
+- **Driving Mode & Smart Sleep Timer:** High-contrast oversized-control **Driving Mode** (`KEEP_SCREEN_ON`) plus 10-second gentle fade-out and *End of Track* Sleep Timer.
+
+### Changed
+- **Full Player & Home Refinements:** Inverted-U (`∩`) control dock (connected Shuffle/Repeat + proportional Skip 5s/10s), personalized Home sections (*Paling Sering Diputar*, *Artis Favoritmu*, *Lagu Disukai*), and 4-tab navigation (`Home | Vibes | Search | Library`) with Analytics in the Home top bar.
+
 ## [1.1.0] - 2026-11-29
 
 ### UI & Material 3 Expressive Overhaul

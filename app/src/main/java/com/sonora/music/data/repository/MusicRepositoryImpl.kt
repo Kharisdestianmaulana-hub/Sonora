@@ -56,7 +56,9 @@ class MusicRepositoryImpl @Inject constructor(
         }
 
     override suspend fun getPlaylistById(playlistId: String): Playlist? {
-        return dao.getPlaylistWithSongs(playlistId)?.toDomain()
+        val withSongs = dao.getPlaylistWithSongs(playlistId) ?: return null
+        val orderedSongs = dao.getPlaylistSongsOrdered(playlistId).map { it.toDomain() }
+        return withSongs.toDomain().copy(songs = orderedSongs)
     }
 
     override suspend fun getArtistDetail(browseIdOrName: String): Result<ArtistDetail> = runCatching {
@@ -183,7 +185,12 @@ class MusicRepositoryImpl @Inject constructor(
         dao.observeDownloadedSongs().map { list -> list.map { it.toDomain() } }
 
     override fun observePlaylists(): Flow<List<Playlist>> =
-        dao.observePlaylistsWithSongs().map { list -> list.map { it.toDomain() } }
+        dao.observePlaylistsWithSongs().map { list ->
+            list.map { item ->
+                val ordered = dao.getPlaylistSongsOrdered(item.playlist.playlistId).map { it.toDomain() }
+                item.toDomain().copy(songs = ordered)
+            }
+        }
 
     override fun observeRecentlyPlayed(limit: Int): Flow<List<Song>> =
         dao.observeRecentlyPlayed(limit).map { list -> list.map { it.toDomain() } }
@@ -193,7 +200,7 @@ class MusicRepositoryImpl @Inject constructor(
         dao.updateLastPlayedAt(song.videoId, System.currentTimeMillis())
     }
 
-    override suspend fun createLocalPlaylist(name: String): String {
+    override suspend fun createLocalPlaylist(name: String, coverUrl: String?): String {
         val cleanName = name.trim().ifBlank { "Playlist Baru" }
         val playlistId = "local_${System.currentTimeMillis()}"
         dao.upsertPlaylist(
@@ -201,6 +208,7 @@ class MusicRepositoryImpl @Inject constructor(
                 playlistId = playlistId,
                 name = cleanName,
                 source = PlaylistSource.LOCAL.name,
+                coverUrl = coverUrl,
             ),
         )
         return playlistId

@@ -28,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WifiOff
@@ -90,6 +92,10 @@ fun HomeScreen(
     onOpenBrowseDetail: (String) -> Unit,
     onOpenDownloads: () -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
+    onOpenWrapped: () -> Unit = {},
+    onOpenAnalytics: () -> Unit = {},
+    onOpenVibes: () -> Unit = {},
+    analyticsEnabled: Boolean = true,
     onSearchQuery: (String) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -97,6 +103,9 @@ fun HomeScreen(
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
+    val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
+    val heavyRotationSongs by viewModel.heavyRotationSongs.collectAsStateWithLifecycle()
+    val favoriteArtists by viewModel.favoriteArtists.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val spacing = LocalSonoraSpacing.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -130,6 +139,11 @@ fun HomeScreen(
                             )
                         },
                         actions = {
+                            if (analyticsEnabled) {
+                                IconButton(onClick = onOpenAnalytics) {
+                                    Icon(imageVector = Icons.Filled.BarChart, contentDescription = "Analitik")
+                                }
+                            }
                             IconButton(onClick = onOpenSettings) {
                                 Icon(imageVector = Icons.Outlined.Settings, contentDescription = "Pengaturan")
                             }
@@ -152,6 +166,11 @@ fun HomeScreen(
                             )
                         },
                         actions = {
+                            if (analyticsEnabled) {
+                                IconButton(onClick = onOpenAnalytics) {
+                                    Icon(imageVector = Icons.Filled.BarChart, contentDescription = "Analitik")
+                                }
+                            }
                             IconButton(onClick = onOpenSettings) {
                                 Icon(imageVector = Icons.Outlined.Settings, contentDescription = "Pengaturan")
                             }
@@ -170,7 +189,7 @@ fun HomeScreen(
             }
 
             else -> {
-                val bottomPadding = if (hasMiniPlayer) 88.dp else spacing.spaceLg
+                val bottomPadding = if (hasMiniPlayer) 184.dp else 112.dp
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomPadding),
@@ -218,11 +237,21 @@ fun HomeScreen(
                                         contentDescription = "Sonora",
                                         modifier = Modifier.height(28.dp),
                                     )
-                                    IconButton(onClick = onOpenSettings) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Settings,
-                                            contentDescription = "Pengaturan",
-                                        )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (analyticsEnabled) {
+                                            IconButton(onClick = onOpenAnalytics) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.BarChart,
+                                                    contentDescription = "Analitik",
+                                                )
+                                            }
+                                        }
+                                        IconButton(onClick = onOpenSettings) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Settings,
+                                                contentDescription = "Pengaturan",
+                                            )
+                                        }
                                     }
                                 }
                                 Text(
@@ -290,6 +319,89 @@ fun HomeScreen(
                         }
                     }
 
+                        wrappedSummary?.let { wrapped ->
+                            item(key = "home_wrapped_banner") {
+                                com.sonora.music.ui.screens.analytics.WrappedSeasonBannerCard(
+                                    summary = wrapped,
+                                    onClick = onOpenWrapped,
+                                    modifier = Modifier.padding(horizontal = spacing.spaceLg),
+                                )
+                            }
+                        }
+
+                        item(key = "home_vibes_card") {
+                            Surface(
+                                shape = RoundedCornerShape(
+                                    topStart = 28.dp,
+                                    topEnd = 16.dp,
+                                    bottomStart = 16.dp,
+                                    bottomEnd = 28.dp,
+                                ),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.spaceLg)
+                                    .clip(
+                                        RoundedCornerShape(
+                                            topStart = 28.dp,
+                                            topEnd = 16.dp,
+                                            bottomStart = 16.dp,
+                                            bottomEnd = 28.dp,
+                                        ),
+                                    )
+                                    .clickable(onClick = onOpenVibes),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    Surface(
+                                        shape = remember { ExpressiveFlowerShape(petals = 10, amplitudeRatio = 0.08f) },
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayCircle,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(26.dp),
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Sonora Vibes",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                        Text(
+                                            text = "Temukan lagu baru lewat video musik vertikal",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    ) {
+                                        Text(
+                                            text = "Jelajahi",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (recentlyPlayed.isNotEmpty()) {
                             item(key = "speed_dial_recent") {
                                 val speedDialSongs = recentlyPlayed.take(6)
@@ -352,6 +464,91 @@ fun HomeScreen(
                                                         playlist.externalId ?: "local:${playlist.playlistId}",
                                                     )
                                                 },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (heavyRotationSongs.isNotEmpty()) {
+                            item(key = "home_heavy_rotation") {
+                                Column(verticalArrangement = Arrangement.spacedBy(spacing.spaceMd)) {
+                                    ExpressiveSectionHeader(
+                                        title = "Paling Sering Diputar",
+                                        badge = "${heavyRotationSongs.size} lagu",
+                                        modifier = Modifier.padding(horizontal = spacing.spaceLg),
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = spacing.spaceLg),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+                                    ) {
+                                        itemsIndexed(heavyRotationSongs, key = { _, it -> "heavy_${it.videoId}" }) { idx, song ->
+                                            MediaCard(
+                                                title = song.title,
+                                                subtitle = song.artist,
+                                                thumbnailUrl = song.thumbnailUrl,
+                                                showPlayBadge = true,
+                                                toneIndex = idx,
+                                                onClick = {
+                                                    viewModel.playSong(song, heavyRotationSongs, "Paling Sering Diputar")
+                                                },
+                                                onLongClick = { optionsSong = song },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (favoriteArtists.isNotEmpty()) {
+                            item(key = "home_favorite_artists") {
+                                Column(verticalArrangement = Arrangement.spacedBy(spacing.spaceMd)) {
+                                    ExpressiveSectionHeader(
+                                        title = "Artis Favoritmu",
+                                        badge = "${favoriteArtists.size}",
+                                        modifier = Modifier.padding(horizontal = spacing.spaceLg),
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = spacing.spaceLg),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+                                    ) {
+                                        items(favoriteArtists, key = { "fav_artist_${it.name}" }) { artist ->
+                                            ArtistCircleCard(
+                                                name = artist.name,
+                                                thumbnailUrl = artist.thumbnailUrl,
+                                                onClick = { onOpenArtist(artist.name) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (likedSongs.isNotEmpty()) {
+                            item(key = "home_liked_songs") {
+                                val displayedLiked = likedSongs.take(12)
+                                Column(verticalArrangement = Arrangement.spacedBy(spacing.spaceMd)) {
+                                    ExpressiveSectionHeader(
+                                        title = "Lagu Disukai",
+                                        badge = "${likedSongs.size} lagu",
+                                        modifier = Modifier.padding(horizontal = spacing.spaceLg),
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = spacing.spaceLg),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+                                    ) {
+                                        itemsIndexed(displayedLiked, key = { _, it -> "liked_${it.videoId}" }) { idx, song ->
+                                            MediaCard(
+                                                title = song.title,
+                                                subtitle = song.artist,
+                                                thumbnailUrl = song.thumbnailUrl,
+                                                showPlayBadge = true,
+                                                toneIndex = idx + 1,
+                                                onClick = {
+                                                    viewModel.playSong(song, likedSongs, "Lagu Disukai")
+                                                },
+                                                onLongClick = { optionsSong = song },
                                             )
                                         }
                                     }

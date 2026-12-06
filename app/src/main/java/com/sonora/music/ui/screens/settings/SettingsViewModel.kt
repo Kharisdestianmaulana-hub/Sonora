@@ -78,6 +78,58 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsDataStore.setAnalyticsEnabled(enabled) }
     }
 
+    fun setCrossfadeEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setCrossfadeEnabled(enabled) }
+    }
+
+    fun setCrossfadeDurationSec(seconds: Int) {
+        viewModelScope.launch { settingsDataStore.setCrossfadeDurationSec(seconds) }
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.setEqualizerEnabled(enabled) }
+    }
+
+    fun setEqualizerPreset(preset: String, bandsMb: List<Int>) {
+        viewModelScope.launch { settingsDataStore.setEqualizerPreset(preset, bandsMb) }
+    }
+
+    fun setEqualizerBandLevel(index: Int, valueMb: Int) {
+        val current = settings.value.equalizerBandLevels.toMutableList()
+        if (index in current.indices) {
+            current[index] = valueMb
+            viewModelScope.launch { settingsDataStore.setEqualizerBandLevels(current) }
+        }
+    }
+
+    fun setBassBoostStrength(strength: Int) {
+        viewModelScope.launch { settingsDataStore.setBassBoostStrength(strength) }
+    }
+
+    fun setLoudnessGainLevel(level: Int) {
+        viewModelScope.launch { settingsDataStore.setLoudnessGainLevel(level) }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        viewModelScope.launch { settingsDataStore.setPlaybackSpeed(speed) }
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        viewModelScope.launch { settingsDataStore.setPlaybackPitch(pitch) }
+    }
+
+    fun setSkipIntervalSec(seconds: Int) {
+        viewModelScope.launch { settingsDataStore.setSkipIntervalSec(seconds) }
+    }
+
+    fun setLyricsOffsetMs(offsetMs: Long) {
+        viewModelScope.launch { settingsDataStore.setLyricsOffsetMs(offsetMs) }
+    }
+
+    fun resetAudioEffects() {
+        viewModelScope.launch { settingsDataStore.resetAudioEffects() }
+    }
+
     fun clearAnalyticsData() {
         viewModelScope.launch { repository.clearListeningEvents() }
     }

@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">Sonora</string>
+    <string name="widget_compact_desc">Pemutar musik ringkas Sonora (4×1) dengan kontrol cepat dan Like.</string>
+    <string name="widget_expanded_desc">Pemutar musik Sonora (4×2) lengkap dengan progress, Like, dan Acak Favorit.</string>
+    <string name="widget_quick_mix_desc">Quick Mix Sonora (2×2) untuk langsung putar dan acak lagu favoritmu.</string>
 </resources>

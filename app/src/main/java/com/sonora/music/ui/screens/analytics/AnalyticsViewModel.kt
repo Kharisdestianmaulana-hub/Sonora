@@ -1,17 +1,33 @@
 package com.sonora.music.ui.screens.analytics
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.TextPaint
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sonora.music.data.local.GenreLookupCache
 import com.sonora.music.data.local.entity.ListeningEventEntity
+import com.sonora.music.domain.model.Playlist
 import com.sonora.music.domain.model.Song
 import com.sonora.music.domain.repository.MusicRepository
 import com.sonora.music.player.PlayerConnection
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Calendar
 import javax.inject.Inject
 
@@ -59,24 +75,169 @@ data class AnalyticsUiState(
     val activeDayLabel: String = "-",
     val topSongs: List<TopSongStat> = emptyList(),
     val topArtists: List<TopArtistStat> = emptyList(),
+    val topGenres: List<GenreStat> = emptyList(),
     val timeSlots: List<TimeSlotStat> = emptyList(),
     val dailyActivity: List<DayActivityStat> = emptyList(),
+    val wrappedSummary: WrappedSummary? = null,
+    val wrappedPlaylistSaved: Boolean = false,
+    val wrappedArchivePlaylists: List<Playlist> = emptyList(),
 )
 
 @HiltViewModel
 class AnalyticsViewModel @Inject constructor(
-    repository: MusicRepository,
+    @ApplicationContext private val appContext: Context,
+    private val repository: MusicRepository,
     private val playerConnection: PlayerConnection,
+    private val genreLookupCache: GenreLookupCache,
 ) : ViewModel() {
 
     private val _timeframe = MutableStateFlow(AnalyticsTimeframe.WEEK)
+    private val _genreRefreshTick = MutableStateFlow(0)
+    private var isSavingWrappedPlaylist = false
 
     val uiState: StateFlow<AnalyticsUiState> = combine(
         _timeframe,
         repository.observeListeningEvents(),
-    ) { timeframe, allEvents ->
-        computeSummary(timeframe, allEvents)
+        _genreRefreshTick,
+        repository.observePlaylists(),
+    ) { timeframe, allEvents, _, playlists ->
+        enrichMissingGenres(allEvents)
+        val state = computeSummary(timeframe, allEvents, false)
+        val wrappedName = state.wrappedSummary?.let { "Sonora Wrapped ${it.year}" }
+        val existsInLibrary = wrappedName != null && playlists.any { it.name.equals(wrappedName, ignoreCase = true) }
+        val wrappedArchives = playlists
+            .filter { it.name.startsWith("Sonora Wrapped", ignoreCase = true) }
+            .sortedByDescending { it.name }
+        state.copy(
+            wrappedPlaylistSaved = existsInLibrary,
+            wrappedArchivePlaylists = wrappedArchives,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnalyticsUiState())
+
+    private fun enrichMissingGenres(allEvents: List<ListeningEventEntity>) {
+        val uncached = allEvents.distinctBy { it.videoId }
+            .filter { genreLookupCache.getCachedGenre(it.videoId) == null }
+            .take(5)
+        if (uncached.isEmpty()) return
+        viewModelScope.launch {
+            var resolvedAny = false
+            for (ev in uncached) {
+                val g = genreLookupCache.resolveAndCacheIfMissing(ev.videoId, ev.title, ev.artist)
+                if (g != null) resolvedAny = true
+            }
+            if (resolvedAny) {
+                _genreRefreshTick.value += 1
+            }
+        }
+    }
+
+    fun saveWrappedPlaylist() {
+        val summary = uiState.value.wrappedSummary ?: return
+        if (uiState.value.wrappedPlaylistSaved || isSavingWrappedPlaylist || summary.topSongs.isEmpty()) return
+        isSavingWrappedPlaylist = true
+        viewModelScope.launch {
+            try {
+                val coverUri = generateWrappedPlaylistCover(summary.year)
+                val playlistId = repository.createLocalPlaylist(
+                    name = "Sonora Wrapped ${summary.year}",
+                    coverUrl = coverUri,
+                )
+                summary.topSongs.forEach { stat ->
+                    repository.addSongToPlaylist(playlistId, stat.song)
+                }
+            } finally {
+                isSavingWrappedPlaylist = false
+            }
+        }
+    }
+
+    private suspend fun generateWrappedPlaylistCover(year: Int): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val palettes = listOf(
+                intArrayOf(0xFF4F378B.toInt(), 0xFF6750A4.toInt(), 0xFF7D5260.toInt(), 0xFFFFD8E4.toInt()),
+                intArrayOf(0xFF004D40.toInt(), 0xFF00796B.toInt(), 0xFF26A69A.toInt(), 0xFFB2DFDB.toInt()),
+                intArrayOf(0xFF880E4F.toInt(), 0xFFC2185B.toInt(), 0xFFE65100.toInt(), 0xFFFFE0B2.toInt()),
+                intArrayOf(0xFF0D47A1.toInt(), 0xFF1976D2.toInt(), 0xFF00838F.toInt(), 0xFFB3E5FC.toInt()),
+                intArrayOf(0xFF33691E.toInt(), 0xFF558B2F.toInt(), 0xFF827717.toInt(), 0xFFF0F4C3.toInt()),
+            )
+            val palette = palettes[kotlin.math.abs(year) % palettes.size]
+            val accentTint = palette[3]
+
+            val size = 720
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f, 0f, size.toFloat(), size.toFloat(),
+                    intArrayOf(palette[0], palette[1], palette[2]),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bgPaint)
+
+            val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (accentTint and 0x00FFFFFF) or 0x35000000 }
+            canvas.drawCircle(size * 0.85f, size * 0.18f, 170f, circlePaint)
+            val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (accentTint and 0x00FFFFFF) or 0x26000000 }
+            canvas.drawCircle(size * 0.14f, size * 0.86f, 140f, pillPaint)
+
+            val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentTint
+                textSize = 36f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val yearPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFFFFFFF.toInt()
+                textSize = 196f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accentTint
+                textSize = 32f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+
+            canvas.drawText("SONORA WRAPPED", size / 2f, size * 0.34f, labelPaint)
+            canvas.drawText(year.toString(), size / 2f, size * 0.62f, yearPaint)
+            canvas.drawText("TOP SONGS", size / 2f, size * 0.74f, subPaint)
+
+            val dir = File(appContext.filesDir, "wrapped_covers").apply { mkdirs() }
+            val file = File(dir, "wrapped_playlist_$year.png")
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+            "file://${file.absolutePath}"
+        }.getOrNull()
+    }
+
+    fun hasViewedWrappedYear(year: Int): Boolean = genreLookupCache.hasViewedWrappedYear(year)
+
+    fun markWrappedYearViewed(year: Int) {
+        genreLookupCache.markWrappedYearViewed(year)
+    }
+
+    fun playWrappedPlaylist(wrapped: WrappedSummary) {
+        val queue = wrapped.topSongs.map { it.song }
+        if (queue.isEmpty()) return
+        playerConnection.playQueue(queue, startIndex = 0, sourceLabel = "Sonora Wrapped ${wrapped.year}")
+    }
+
+    fun playArchivePlaylist(playlist: Playlist) {
+        if (playlist.songs.isEmpty()) return
+        playerConnection.playQueue(playlist.songs, startIndex = 0, sourceLabel = playlist.name)
+    }
+
+    fun autoPlayWrappedTopSong(wrapped: WrappedSummary) {
+        val topSong = wrapped.topSongs.firstOrNull()?.song ?: return
+        val state = playerConnection.state.value
+        if (state.currentSong?.videoId == topSong.videoId && state.isPlaying) return
+        val queue = wrapped.topSongs.map { it.song }
+        playerConnection.playQueue(queue, startIndex = 0, sourceLabel = "Sonora Wrapped ${wrapped.year}")
+    }
 
     fun setTimeframe(timeframe: AnalyticsTimeframe) {
         _timeframe.value = timeframe
@@ -90,7 +251,9 @@ class AnalyticsViewModel @Inject constructor(
     private fun computeSummary(
         timeframe: AnalyticsTimeframe,
         allEvents: List<ListeningEventEntity>,
+        wrappedSaved: Boolean,
     ): AnalyticsUiState {
+        val wrapped = WrappedSeasonHelper.computeWrappedSummary(allEvents, genreLookupCache)
         val now = System.currentTimeMillis()
         val cutoff = when (timeframe) {
             AnalyticsTimeframe.WEEK -> now - 7L * 24L * 60L * 60L * 1000L
@@ -102,6 +265,8 @@ class AnalyticsViewModel @Inject constructor(
             return AnalyticsUiState(
                 timeframe = timeframe,
                 streakDays = computeStreakDays(allEvents),
+                wrappedSummary = wrapped,
+                wrappedPlaylistSaved = wrappedSaved,
             )
         }
 
@@ -224,6 +389,8 @@ class AnalyticsViewModel @Inject constructor(
                 "Penjelajah Musik" to "Kamu suka mencoba berbagai lagu dan suasana baru setiap harinya."
         }
 
+        val topGenres = WrappedSeasonHelper.computeGenres(events, genreLookupCache)
+
         return AnalyticsUiState(
             timeframe = timeframe,
             totalMinutes = totalMinutes,
@@ -235,8 +402,11 @@ class AnalyticsViewModel @Inject constructor(
             activeDayLabel = activeDayLabel,
             topSongs = topSongs,
             topArtists = topArtists,
+            topGenres = topGenres,
             timeSlots = timeSlots,
             dailyActivity = dailyActivity,
+            wrappedSummary = wrapped,
+            wrappedPlaylistSaved = wrappedSaved,
         )
     }
 

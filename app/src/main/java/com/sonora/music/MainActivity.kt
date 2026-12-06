@@ -42,11 +42,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -87,9 +90,14 @@ import com.sonora.music.ui.components.FloatingMiniPlayer
 import com.sonora.music.ui.components.LocalDownloadProgress
 import com.sonora.music.ui.components.LocalDownloadedSongIds
 import com.sonora.music.ui.components.LocalIsAudioPlaying
+import com.sonora.music.ui.components.LocalSongPrefetcher
 import com.sonora.music.ui.components.expressivePressScale
 import kotlinx.coroutines.flow.map
 import com.sonora.music.ui.screens.analytics.AnalyticsScreen
+import com.sonora.music.ui.screens.analytics.AnalyticsViewModel
+import com.sonora.music.ui.screens.analytics.WrappedHubScreen
+import com.sonora.music.ui.screens.analytics.WrappedScreen
+import com.sonora.music.ui.screens.analytics.WrappedSeasonHelper
 import com.sonora.music.ui.screens.detail.ArtistDetailScreen
 import com.sonora.music.ui.screens.detail.BrowseDetailScreen
 import com.sonora.music.ui.screens.home.HomeScreen
@@ -101,8 +109,12 @@ import com.sonora.music.ui.screens.onboarding.OnboardingScreen
 import com.sonora.music.ui.screens.player.NowPlayingScreen
 import com.sonora.music.ui.screens.search.SearchScreen
 import com.sonora.music.ui.screens.search.SearchViewModel
+import com.sonora.music.ui.screens.settings.AboutScreen
+import com.sonora.music.ui.screens.settings.EqualizerScreen
 import com.sonora.music.ui.screens.settings.SettingsScreen
 import com.sonora.music.ui.screens.settings.YouTubeLoginScreen
+import com.sonora.music.ui.screens.vibes.VibesScreen
+import com.sonora.music.ui.screens.vibes.VibesViewModel
 import com.sonora.music.ui.theme.SonoraTheme
 import dagger.hilt.android.AndroidEntryPoint
 import androidx.compose.ui.platform.LocalDensity
@@ -165,6 +177,7 @@ class MainActivity : ComponentActivity() {
                     LocalDownloadedSongIds provides downloadedIds,
                     LocalDownloadProgress provides downloadProgress,
                     LocalIsAudioPlaying provides playbackState.isPlaying,
+                    LocalSongPrefetcher provides playerConnection::prefetchAudio,
                 ) {
                     SonoraAppShell(
                         playerConnection = playerConnection,
@@ -185,9 +198,14 @@ class MainActivity : ComponentActivity() {
 
 private enum class TopLevelTab(val label: String) {
     HOME("Home"),
+    VIBES("Vibes"),
     SEARCH("Search"),
-    ANALYTICS("Analitik"),
     LIBRARY("Library"),
+}
+
+private sealed interface DetailRoute {
+    data class Browse(val id: String) : DetailRoute
+    data class Artist(val target: String) : DetailRoute
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -200,23 +218,17 @@ private fun SonoraAppShell(
     onCompleteOnboarding: () -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(TopLevelTab.HOME) }
-    val visibleTabs = remember(analyticsEnabled) {
-        if (analyticsEnabled) {
-            TopLevelTab.entries
-        } else {
-            listOf(TopLevelTab.HOME, TopLevelTab.SEARCH, TopLevelTab.LIBRARY)
-        }
-    }
-    LaunchedEffect(analyticsEnabled) {
-        if (!analyticsEnabled && selectedTab == TopLevelTab.ANALYTICS) {
-            selectedTab = TopLevelTab.HOME
-        }
-    }
+    val visibleTabs = TopLevelTab.entries
     var libraryInitialFilter by remember { mutableStateOf(LibraryFilter.LIKED) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAnalytics by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
+    var showWrappedStory by remember { mutableStateOf(false) }
+    var wrappedStoryInitialSlide by remember { mutableIntStateOf(0) }
+    var showWrappedHub by remember { mutableStateOf(false) }
     var showYouTubeLogin by remember { mutableStateOf(false) }
-    var activeBrowseId by remember { mutableStateOf<String?>(null) }
-    var activeArtistTarget by remember { mutableStateOf<String?>(null) }
+    var detailStack by remember { mutableStateOf<List<DetailRoute>>(emptyList()) }
     var showNowPlaying by remember { mutableStateOf(false) }
     val playbackState by playerConnection.state.collectAsStateWithLifecycle()
     LaunchedEffect(openNowPlayingSignal) {
@@ -225,6 +237,8 @@ private fun SonoraAppShell(
         }
     }
     val homeViewModel: HomeViewModel = hiltViewModel()
+    val analyticsViewModel: AnalyticsViewModel = hiltViewModel()
+    val vibesViewModel: VibesViewModel = hiltViewModel()
     val searchViewModel: SearchViewModel = hiltViewModel()
     val libraryViewModel: LibraryViewModel = hiltViewModel()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -239,15 +253,20 @@ private fun SonoraAppShell(
     }
 
     BackHandler(
-        enabled = showNowPlaying || showSettings || showYouTubeLogin ||
-            activeBrowseId != null || activeArtistTarget != null,
+        enabled = showNowPlaying || showWrappedStory || showWrappedHub || showAnalytics || showEqualizer || showAbout || showSettings || showYouTubeLogin ||
+            detailStack.isNotEmpty() || selectedTab == TopLevelTab.VIBES,
     ) {
         when {
             showNowPlaying -> showNowPlaying = false
+            showWrappedStory -> showWrappedStory = false
+            showWrappedHub -> showWrappedHub = false
+            showEqualizer -> showEqualizer = false
+            showAbout -> showAbout = false
             showYouTubeLogin -> showYouTubeLogin = false
             showSettings -> showSettings = false
-            activeBrowseId != null -> activeBrowseId = null
-            activeArtistTarget != null -> activeArtistTarget = null
+            showAnalytics -> showAnalytics = false
+            detailStack.isNotEmpty() -> detailStack = detailStack.dropLast(1)
+            selectedTab == TopLevelTab.VIBES -> selectedTab = TopLevelTab.HOME
         }
     }
 
@@ -267,137 +286,122 @@ private fun SonoraAppShell(
                 onOpenYouTubeLogin = { showYouTubeLogin = true },
                 onComplete = onCompleteOnboarding,
             )
+        } else if (showWrappedStory) {
+            WrappedScreen(
+                initialSlide = wrappedStoryInitialSlide,
+                onClose = { showWrappedStory = false },
+                viewModel = analyticsViewModel,
+            )
+        } else if (showWrappedHub) {
+            WrappedHubScreen(
+                onBack = { showWrappedHub = false },
+                onOpenStory = { slide ->
+                    wrappedStoryInitialSlide = slide
+                    showWrappedStory = true
+                },
+                onOpenArtist = { target ->
+                    showWrappedHub = false
+                    detailStack = detailStack + DetailRoute.Artist(target)
+                },
+                viewModel = analyticsViewModel,
+            )
+        } else if (showAnalytics) {
+            AnalyticsScreen(
+                hasMiniPlayer = false,
+                onOpenSettings = { showSettings = true },
+                onOpenArtist = { target ->
+                    showAnalytics = false
+                    detailStack = detailStack + DetailRoute.Artist(target)
+                },
+                onOpenWrapped = {
+                    val year = WrappedSeasonHelper.targetWrappedYear()
+                    if (analyticsViewModel.hasViewedWrappedYear(year)) {
+                        showWrappedHub = true
+                    } else {
+                        analyticsViewModel.markWrappedYearViewed(year)
+                        wrappedStoryInitialSlide = 0
+                        showWrappedStory = true
+                    }
+                },
+                onBack = { showAnalytics = false },
+                viewModel = analyticsViewModel,
+            )
+        } else if (showEqualizer) {
+            EqualizerScreen(onBack = { showEqualizer = false })
+        } else if (showAbout) {
+            AboutScreen(onBack = { showAbout = false })
         } else if (showSettings) {
-            SettingsScreen(onBack = { showSettings = false })
+            SettingsScreen(
+                onBack = { showSettings = false },
+                onOpenEqualizer = { showEqualizer = true },
+                onOpenAbout = { showAbout = true },
+            )
         } else {
             val density = LocalDensity.current
             val isImeVisible = WindowInsets.ime.getBottom(density) > WindowInsets.navigationBars.getBottom(density)
+            val currentSong = playbackState.currentSong
             Scaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                bottomBar = {
-                    if (!isImeVisible) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tonalElevation = 6.dp,
-                                shadowElevation = 8.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    visibleTabs.forEach { tab ->
-                                        val selected = selectedTab == tab
-                                        val icon = when (tab) {
-                                            TopLevelTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                            TopLevelTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
-                                            TopLevelTab.ANALYTICS -> if (selected) Icons.Filled.BarChart else Icons.Outlined.BarChart
-                                            TopLevelTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
-                                        }
-                                        val interactionSource = remember { MutableInteractionSource() }
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .expressivePressScale(interactionSource, pressedScale = 0.94f)
-                                                .clip(CircleShape)
-                                                .clickable(
-                                                    interactionSource = interactionSource,
-                                                    indication = null,
-                                                ) {
-                                                    activeBrowseId = null
-                                                    activeArtistTarget = null
-                                                    selectedTab = tab
-                                                },
-                                        ) {
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = icon,
-                                                    contentDescription = tab.label,
-                                                    tint = if (selected) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    modifier = Modifier.size(22.dp),
-                                                )
-                                                Text(
-                                                    text = tab.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (selected) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(bottom = if (currentSong != null) 164.dp else 92.dp),
+                    )
                 },
-            ) { innerPadding ->
-                val currentSong = playbackState.currentSong
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                ) {
-                    val browseId = activeBrowseId
-                    val artistTarget = activeArtistTarget
-                    if (browseId != null) {
-                        BrowseDetailScreen(
-                            browseId = browseId,
+            ) { _ ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when (val topDetail = detailStack.lastOrNull()) {
+                        is DetailRoute.Browse -> BrowseDetailScreen(
+                            browseId = topDetail.id,
                             hasMiniPlayer = currentSong != null,
-                            onBack = { activeBrowseId = null },
-                            onOpenArtist = {
-                                activeBrowseId = null
-                                activeArtistTarget = it
+                            onBack = { detailStack = detailStack.dropLast(1) },
+                            onOpenArtist = { target ->
+                                detailStack = detailStack + DetailRoute.Artist(target)
                             },
                         )
-                    } else if (artistTarget != null) {
-                        ArtistDetailScreen(
-                            browseIdOrName = artistTarget,
+
+                        is DetailRoute.Artist -> ArtistDetailScreen(
+                            browseIdOrName = topDetail.target,
                             hasMiniPlayer = currentSong != null,
-                            onBack = { activeArtistTarget = null },
-                            onOpenAlbum = { albumBrowseId -> activeBrowseId = albumBrowseId },
-                            onOpenArtist = { activeArtistTarget = it },
+                            onBack = { detailStack = detailStack.dropLast(1) },
+                            onOpenAlbum = { albumBrowseId ->
+                                detailStack = detailStack + DetailRoute.Browse(albumBrowseId)
+                            },
+                            onOpenArtist = { target ->
+                                detailStack = detailStack + DetailRoute.Artist(target)
+                            },
                         )
-                    } else {
-                        when (selectedTab) {
+
+                        null -> when (selectedTab) {
                             TopLevelTab.HOME -> HomeScreen(
                                 hasMiniPlayer = currentSong != null,
                                 onOpenSettings = { showSettings = true },
                                 onOpenYouTubeLogin = { showYouTubeLogin = true },
-                                onOpenBrowseDetail = { activeBrowseId = it },
+                                onOpenBrowseDetail = { id ->
+                                    detailStack = detailStack + DetailRoute.Browse(id)
+                                },
                                 onOpenDownloads = {
                                     libraryInitialFilter = LibraryFilter.DOWNLOADED
                                     selectedTab = TopLevelTab.LIBRARY
                                 },
-                                onOpenArtist = { activeArtistTarget = it },
+                                onOpenArtist = { target ->
+                                    detailStack = detailStack + DetailRoute.Artist(target)
+                                },
+                                onOpenWrapped = {
+                                    val year = WrappedSeasonHelper.targetWrappedYear()
+                                    if (analyticsViewModel.hasViewedWrappedYear(year)) {
+                                        showWrappedHub = true
+                                    } else {
+                                        analyticsViewModel.markWrappedYearViewed(year)
+                                        wrappedStoryInitialSlide = 0
+                                        showWrappedStory = true
+                                    }
+                                },
+                                onOpenAnalytics = { showAnalytics = true },
+                                onOpenVibes = { selectedTab = TopLevelTab.VIBES },
+                                analyticsEnabled = analyticsEnabled,
                                 onSearchQuery = { query ->
                                     selectedTab = TopLevelTab.SEARCH
                                     searchViewModel.submitSearch(query)
@@ -405,17 +409,24 @@ private fun SonoraAppShell(
                                 viewModel = homeViewModel,
                             )
 
-                            TopLevelTab.SEARCH -> SearchScreen(
-                                hasMiniPlayer = currentSong != null,
-                                onOpenBrowseDetail = { activeBrowseId = it },
-                                onOpenArtistDetail = { activeArtistTarget = it },
-                                viewModel = searchViewModel,
+                            TopLevelTab.VIBES -> VibesScreen(
+                                onBack = { selectedTab = TopLevelTab.HOME },
+                                onOpenArtist = { target ->
+                                    detailStack = detailStack + DetailRoute.Artist(target)
+                                },
+                                onPlayFullSong = { showNowPlaying = true },
+                                viewModel = vibesViewModel,
                             )
 
-                            TopLevelTab.ANALYTICS -> AnalyticsScreen(
+                            TopLevelTab.SEARCH -> SearchScreen(
                                 hasMiniPlayer = currentSong != null,
-                                onOpenSettings = { showSettings = true },
-                                onOpenArtist = { activeArtistTarget = it },
+                                onOpenBrowseDetail = { id ->
+                                    detailStack = detailStack + DetailRoute.Browse(id)
+                                },
+                                onOpenArtistDetail = { target ->
+                                    detailStack = detailStack + DetailRoute.Artist(target)
+                                },
+                                viewModel = searchViewModel,
                             )
 
                             TopLevelTab.LIBRARY -> LibraryScreen(
@@ -423,7 +434,9 @@ private fun SonoraAppShell(
                                 onOpenSettings = { showSettings = true },
                                 onExploreMusic = { selectedTab = TopLevelTab.HOME },
                                 initialFilter = libraryInitialFilter,
-                                onOpenBrowseDetail = { activeBrowseId = it },
+                                onOpenBrowseDetail = { id ->
+                                    detailStack = detailStack + DetailRoute.Browse(id)
+                                },
                                 onUnlikeWithUndo = { song ->
                                     scope.launch {
                                         val res = snackbarHostState.showSnackbar(
@@ -446,18 +459,23 @@ private fun SonoraAppShell(
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = currentSong != null && !showNowPlaying,
-                        enter = fadeIn(animationSpec = tween(durationMillis = 200)),
-                        exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+                    val isVibesDocked = selectedTab == TopLevelTab.VIBES && detailStack.isEmpty()
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp),
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
                     ) {
-                        val miniSong = currentSong
-                        if (miniSong != null) {
+                        AnimatedVisibility(
+                            visible = (currentSong != null || playbackState.isPreparingQueue) && !showNowPlaying && !isVibesDocked,
+                            enter = fadeIn(animationSpec = tween(durationMillis = 200)),
+                            exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
+                        ) {
                             FloatingMiniPlayer(
-                                song = miniSong,
+                                song = currentSong,
                                 isPlaying = playbackState.isPlaying,
                                 positionMsFlow = playerConnection.positionMs,
                                 durationMs = playbackState.durationMs,
@@ -465,10 +483,102 @@ private fun SonoraAppShell(
                                 onSkipNext = playerConnection::skipNext,
                                 onSkipPrevious = playerConnection::skipPrevious,
                                 onDismiss = playerConnection::stopAndClear,
-                                onClick = { showNowPlaying = true },
+                                onClick = { if (currentSong != null) showNowPlaying = true },
+                                isPreparing = playbackState.isPreparingQueue,
                                 sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = this@AnimatedVisibility,
                             )
+                        }
+
+                        if (!isImeVisible) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isVibesDocked) {
+                                            Modifier
+                                        } else {
+                                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                        },
+                                    ),
+                            ) {
+                                Surface(
+                                    shape = if (isVibesDocked) RectangleShape else CircleShape,
+                                    color = if (isVibesDocked) {
+                                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    tonalElevation = if (isVibesDocked) 0.dp else 6.dp,
+                                    shadowElevation = if (isVibesDocked) 0.dp else 8.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        visibleTabs.forEach { tab ->
+                                            val selected = selectedTab == tab
+                                            val icon = when (tab) {
+                                                TopLevelTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                                                TopLevelTab.VIBES -> if (selected) Icons.Filled.PlayCircle else Icons.Outlined.PlayCircle
+                                                TopLevelTab.SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
+                                                TopLevelTab.LIBRARY -> if (selected) Icons.Filled.LibraryMusic else Icons.Outlined.LibraryMusic
+                                            }
+                                            val interactionSource = remember { MutableInteractionSource() }
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                } else {
+                                                    Color.Transparent
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .expressivePressScale(interactionSource, pressedScale = 0.94f)
+                                                    .clip(CircleShape)
+                                                    .clickable(
+                                                        interactionSource = interactionSource,
+                                                        indication = null,
+                                                    ) {
+                                                        detailStack = emptyList()
+                                                        selectedTab = tab
+                                                    },
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = icon,
+                                                        contentDescription = tab.label,
+                                                        tint = if (selected) {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        modifier = Modifier.size(22.dp),
+                                                    )
+                                                    Text(
+                                                        text = tab.label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (selected) {
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -490,7 +600,10 @@ private fun SonoraAppShell(
         ) {
             NowPlayingScreen(
                 onCollapse = { showNowPlaying = false },
-                onArtistClick = { artistName -> activeArtistTarget = artistName },
+                onArtistClick = { artistName ->
+                    detailStack = detailStack + DetailRoute.Artist(artistName)
+                },
+                onOpenEqualizer = { showEqualizer = true },
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = this@AnimatedVisibility,
             )

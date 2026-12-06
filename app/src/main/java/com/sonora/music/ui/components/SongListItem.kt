@@ -11,6 +11,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -57,6 +59,7 @@ import com.sonora.music.domain.model.Song
 val LocalDownloadedSongIds = compositionLocalOf<Set<String>> { emptySet() }
 val LocalDownloadProgress = compositionLocalOf<Map<String, Float>> { emptyMap() }
 val LocalIsAudioPlaying = compositionLocalOf<Boolean> { true }
+val LocalSongPrefetcher = compositionLocalOf<(String) -> Unit> { {} }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -73,6 +76,14 @@ fun SongListItem(
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val prefetchSong = LocalSongPrefetcher.current
+    LaunchedEffect(interactionSource, song.videoId) {
+        interactionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Press) {
+                prefetchSong(song.videoId)
+            }
+        }
+    }
     val useHighlightCard = isCurrentlyPlaying && highlightContainer
     val containerColor = if (useHighlightCard) {
         MaterialTheme.colorScheme.primaryContainer

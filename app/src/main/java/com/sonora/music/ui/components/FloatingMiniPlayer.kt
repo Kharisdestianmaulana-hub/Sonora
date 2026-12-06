@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -127,7 +128,7 @@ internal fun rememberPlayerSharedBoundsModifier(
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun FloatingMiniPlayer(
-    song: Song,
+    song: Song?,
     isPlaying: Boolean,
     positionMsFlow: StateFlow<Long>,
     durationMs: Long,
@@ -137,6 +138,7 @@ fun FloatingMiniPlayer(
     onDismiss: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isPreparing: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -173,9 +175,12 @@ fun FloatingMiniPlayer(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    translationY = (dragY * 0.25f).coerceIn(-24f, 24f)
+                }
                 .clip(CircleShape)
-                .clickable(onClick = onClick)
-                .pointerInput(song.videoId) {
+                .clickable(enabled = song != null, onClick = onClick)
+                .pointerInput(song?.videoId ?: "preparing") {
                     detectDragGestures(
                         onDragStart = {
                             dragX = 0f
@@ -184,10 +189,13 @@ fun FloatingMiniPlayer(
                         onDrag = { change, dragAmount ->
                             change.consume()
                             dragX += dragAmount.x
-                            dragY = (dragY + dragAmount.y).coerceAtLeast(0f)
+                            dragY += dragAmount.y
                         },
                         onDragEnd = {
-                            if (dragY > 90f && dragY > abs(dragX)) {
+                            if (dragY < -55f && abs(dragY) > abs(dragX)) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onClick()
+                            } else if (dragY > 90f && dragY > abs(dragX)) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onDismiss()
                             } else if (dragX < -80f) {
@@ -218,36 +226,61 @@ fun FloatingMiniPlayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                val sharedArtModifier = rememberPlayerSharedElementModifier(
-                    key = "mini_to_full_art_${song.videoId}",
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-                val sharedTitleModifier = rememberPlayerSharedBoundsModifier(
-                    key = "mini_to_full_title_${song.videoId}",
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-                val sharedArtistModifier = rememberPlayerSharedBoundsModifier(
-                    key = "mini_to_full_artist_${song.videoId}",
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-                val sharedPrevModifier = rememberPlayerSharedElementModifier(
-                    key = "mini_to_full_prev_${song.videoId}",
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-                val sharedPlayModifier = rememberPlayerSharedElementModifier(
-                    key = "mini_to_full_play_${song.videoId}",
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
-                val sharedNextModifier = rememberPlayerSharedElementModifier(
-                    key = "mini_to_full_next_${song.videoId}",
-                    sharedTransitionScope = sharedTransitionScope,
-                    animatedVisibilityScope = animatedVisibilityScope,
-                )
+                val artKey = song?.videoId ?: "preparing"
+                val sharedArtModifier = if (song != null) {
+                    rememberPlayerSharedElementModifier(
+                        key = "mini_to_full_art_$artKey",
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                } else {
+                    Modifier
+                }
+                val sharedTitleModifier = if (song != null) {
+                    rememberPlayerSharedBoundsModifier(
+                        key = "mini_to_full_title_$artKey",
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                } else {
+                    Modifier
+                }
+                val sharedArtistModifier = if (song != null) {
+                    rememberPlayerSharedBoundsModifier(
+                        key = "mini_to_full_artist_$artKey",
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                } else {
+                    Modifier
+                }
+                val sharedPrevModifier = if (song != null) {
+                    rememberPlayerSharedElementModifier(
+                        key = "mini_to_full_prev_$artKey",
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                } else {
+                    Modifier
+                }
+                val sharedPlayModifier = if (song != null) {
+                    rememberPlayerSharedElementModifier(
+                        key = "mini_to_full_play_$artKey",
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                } else {
+                    Modifier
+                }
+                val sharedNextModifier = if (song != null) {
+                    rememberPlayerSharedElementModifier(
+                        key = "mini_to_full_next_$artKey",
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                } else {
+                    Modifier
+                }
 
                 Box(
                     modifier = Modifier
@@ -260,17 +293,17 @@ fun FloatingMiniPlayer(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                rotationZ = if (isPlaying) artRotation else 0f
+                                rotationZ = if (isPlaying || isPreparing) artRotation else 0f
                             },
                     ) {
-                        if (!song.thumbnailUrl.isNullOrBlank()) {
+                        if (!song?.thumbnailUrl.isNullOrBlank()) {
                             val context = LocalContext.current
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
-                                    .data(song.thumbnailUrl)
+                                    .data(song?.thumbnailUrl)
                                     .size(144)
                                     .build(),
-                                contentDescription = song.title,
+                                contentDescription = song?.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -291,17 +324,21 @@ fun FloatingMiniPlayer(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        text = song.title,
+                        text = song?.title ?: "Menyiapkan acak lagu...",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .then(sharedTitleModifier)
-                            .then(if (isPlaying) Modifier.basicMarquee() else Modifier),
+                            .then(if (isPlaying && song != null) Modifier.basicMarquee() else Modifier),
                     )
                     Text(
-                        text = song.artist,
+                        text = if (song == null && isPreparing) {
+                            "Mengambil seluruh daftar lagu"
+                        } else {
+                            song?.artist.orEmpty()
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -316,6 +353,7 @@ fun FloatingMiniPlayer(
                 ) {
                     IconButton(
                         onClick = onSkipPrevious,
+                        enabled = song != null && !isPreparing,
                         modifier = Modifier
                             .size(34.dp)
                             .then(sharedPrevModifier),
@@ -329,6 +367,7 @@ fun FloatingMiniPlayer(
                     }
                     FilledIconButton(
                         onClick = onTogglePlayPause,
+                        enabled = song != null && !isPreparing,
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -337,14 +376,23 @@ fun FloatingMiniPlayer(
                             .size(42.dp)
                             .then(sharedPlayModifier),
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = if (isPlaying) "Jeda lagu" else "Putar lagu",
-                            modifier = Modifier.size(22.dp),
-                        )
+                        if (isPreparing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.2.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Jeda lagu" else "Putar lagu",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onSkipNext,
+                        enabled = song != null && !isPreparing,
                         modifier = Modifier
                             .size(34.dp)
                             .then(sharedNextModifier),

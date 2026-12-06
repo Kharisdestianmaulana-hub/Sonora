@@ -84,7 +84,7 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val isImeOpen = WindowInsets.ime.getBottom(density) > WindowInsets.navigationBars.getBottom(density)
-    val bottomPadding = if (isImeOpen) 8.dp else if (hasMiniPlayer) 80.dp else spacing.spaceMd
+    val bottomPadding = if (isImeOpen) 12.dp else if (hasMiniPlayer) 156.dp else 88.dp
     var optionsSong by remember { mutableStateOf<Song?>(null) }
 
     Column(

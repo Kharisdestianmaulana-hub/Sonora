@@ -25,8 +25,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
@@ -169,38 +175,43 @@ class InnerTubeClient @Inject constructor(
 
         coroutineScope {
             val deferred = async {
-                withRetry {
-                    check(newPipeInitialized)
-                    val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
-                    extractor.fetchPage()
-                    val bestAudio = extractor.audioStreams
-                        .filter { !it.content.isNullOrBlank() }
-                        .maxWithOrNull(
-                            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
-                                it.format?.mimeType?.contains("opus", ignoreCase = true) == true
-                            }.thenBy { it.averageBitrate },
-                        ) ?: error("Tidak ada stream audio untuk videoId=$videoId")
+                resolveAudioStreamFastViaPlayer(videoId)?.let { fastInfo ->
+                    return@async fastInfo
+                }
+                withTimeout(18_000L) {
+                    withRetry {
+                        check(newPipeInitialized)
+                        val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
+                        extractor.fetchPage()
+                        val bestAudio = extractor.audioStreams
+                            .filter { !it.content.isNullOrBlank() }
+                            .maxWithOrNull(
+                                compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+                                    it.format?.mimeType?.contains("opus", ignoreCase = true) == true
+                                }.thenBy { it.averageBitrate },
+                            ) ?: error("Tidak ada stream audio untuk videoId=$videoId")
 
-                    val resolvedUrl = bestAudio.content
-                    val mime = bestAudio.format?.mimeType ?: "audio/mp4"
-                    SonoraLogger.log("NewPipe", "Resolved $videoId (${bestAudio.averageBitrate} kbps, $mime)")
-                    val formats = mapAudioFormatOptions(extractor.audioStreams)
-                    if (formats.isNotEmpty()) {
-                        audioFormatsCache[videoId] = CachedFormats(
-                            formats = formats,
-                            expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
-                        )
-                    }
-                    StreamInfo(
-                        videoId = videoId,
-                        url = resolvedUrl,
-                        mimeType = mime,
-                        bitrate = bestAudio.averageBitrate * 1000,
-                    ).also { info ->
-                        streamCache[videoId] = CachedStream(
-                            info = info,
-                            expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
-                        )
+                        val resolvedUrl = bestAudio.content
+                        val mime = bestAudio.format?.mimeType ?: "audio/mp4"
+                        SonoraLogger.log("NewPipe", "Resolved $videoId (${bestAudio.averageBitrate} kbps, $mime)")
+                        val formats = mapAudioFormatOptions(extractor.audioStreams)
+                        if (formats.isNotEmpty()) {
+                            audioFormatsCache[videoId] = CachedFormats(
+                                formats = formats,
+                                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
+                            )
+                        }
+                        StreamInfo(
+                            videoId = videoId,
+                            url = resolvedUrl,
+                            mimeType = mime,
+                            bitrate = bestAudio.averageBitrate * 1000,
+                        ).also { info ->
+                            streamCache[videoId] = CachedStream(
+                                info = info,
+                                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
+                            )
+                        }
                     }
                 }
             }
@@ -215,6 +226,82 @@ class InnerTubeClient @Inject constructor(
                 inFlightStreams.remove(videoId, deferred)
             }
         }
+    }
+
+    private suspend fun resolveAudioStreamFastViaPlayer(videoId: String): StreamInfo? {
+        return runCatching {
+            withTimeoutOrNull(4_000L) {
+                val body = buildJsonObject {
+                    put("context", InnerTubeConfig.androidVrContext())
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                }
+                val root: JsonObject = httpClient.post(InnerTubeConfig.YOUTUBE_PLAYER_URL) {
+                    contentType(ContentType.Application.Json)
+                    header("User-Agent", InnerTubeConfig.ANDROID_VR_USER_AGENT)
+                    header("X-YouTube-Client-Name", InnerTubeConfig.ANDROID_VR_CLIENT_ID)
+                    header("X-YouTube-Client-Version", InnerTubeConfig.ANDROID_VR_CLIENT_VERSION)
+                    setBody(body)
+                }.body()
+
+                val status = root["playabilityStatus"]?.jsonObject
+                    ?.get("status")?.jsonPrimitive?.contentOrNull
+                if (status != "OK") return@withTimeoutOrNull null
+
+                val adaptiveFormats = root["streamingData"]?.jsonObject
+                    ?.get("adaptiveFormats")?.jsonArray
+                    ?: return@withTimeoutOrNull null
+
+                val audioOptions = adaptiveFormats.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val rawMime = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    if (!rawMime.startsWith("audio/", ignoreCase = true)) return@mapNotNull null
+                    val url = obj["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    val bitrateBps = obj["averageBitrate"]?.jsonPrimitive?.intOrNull
+                        ?: obj["bitrate"]?.jsonPrimitive?.intOrNull
+                        ?: 128_000
+                    val mime = rawMime.substringBefore(";").trim()
+                    val isWebm = mime.contains("webm", ignoreCase = true) ||
+                        rawMime.contains("opus", ignoreCase = true)
+                    AudioFormatOption(
+                        url = url,
+                        mimeType = mime,
+                        codecLabel = if (isWebm) "WEBM (Opus)" else "M4A (AAC)",
+                        extension = if (isWebm) "webm" else "m4a",
+                        bitrateKbps = (bitrateBps / 1000).coerceAtLeast(32),
+                    )
+                }
+                    .distinctBy { it.extension to it.bitrateKbps }
+                    .sortedWith(
+                        compareByDescending<AudioFormatOption> { it.bitrateKbps }
+                            .thenBy { if (it.extension == "m4a") 0 else 1 },
+                    )
+
+                if (audioOptions.isEmpty()) return@withTimeoutOrNull null
+
+                val best = audioOptions.maxWithOrNull(
+                    compareBy<AudioFormatOption> { it.extension == "webm" }
+                        .thenBy { it.bitrateKbps },
+                ) ?: return@withTimeoutOrNull null
+
+                val expiresAt = System.currentTimeMillis() + STREAM_CACHE_TTL_MS
+                audioFormatsCache[videoId] = CachedFormats(
+                    formats = audioOptions,
+                    expiresAtMs = expiresAt,
+                )
+                SonoraLogger.log("InnerTubeFast", "Resolved $videoId (${best.bitrateKbps} kbps, ${best.mimeType})")
+                StreamInfo(
+                    videoId = videoId,
+                    url = best.url,
+                    mimeType = best.mimeType,
+                    bitrate = best.bitrateKbps * 1000,
+                ).also { info ->
+                    streamCache[videoId] = CachedStream(info = info, expiresAtMs = expiresAt)
+                }
+            }
+        }.getOrNull()
     }
 
     suspend fun getAvailableAudioFormats(videoId: String): List<AudioFormatOption> = withContext(Dispatchers.IO) {
@@ -281,6 +368,10 @@ class InnerTubeClient @Inject constructor(
         val now = System.currentTimeMillis()
         videoUrlCache[videoId]?.takeIf { it.expiresAtMs > now }?.let { return@withContext it.url }
 
+        resolveVideoStreamFastViaPlayer(videoId)?.let { fastUrl ->
+            return@withContext fastUrl
+        }
+
         withRetry {
             check(newPipeInitialized)
             val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
@@ -305,6 +396,54 @@ class InnerTubeClient @Inject constructor(
         }
     }
 
+    private suspend fun resolveVideoStreamFastViaPlayer(videoId: String): String? {
+        return runCatching {
+            withTimeoutOrNull(4_000L) {
+                val body = buildJsonObject {
+                    put("context", InnerTubeConfig.androidVrContext())
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                }
+                val root: JsonObject = httpClient.post(InnerTubeConfig.YOUTUBE_PLAYER_URL) {
+                    contentType(ContentType.Application.Json)
+                    header("User-Agent", InnerTubeConfig.ANDROID_VR_USER_AGENT)
+                    header("X-YouTube-Client-Name", InnerTubeConfig.ANDROID_VR_CLIENT_ID)
+                    header("X-YouTube-Client-Version", InnerTubeConfig.ANDROID_VR_CLIENT_VERSION)
+                    setBody(body)
+                }.body()
+
+                val status = root["playabilityStatus"]?.jsonObject
+                    ?.get("status")?.jsonPrimitive?.contentOrNull
+                if (status != "OK") return@withTimeoutOrNull null
+
+                val adaptiveFormats = root["streamingData"]?.jsonObject
+                    ?.get("adaptiveFormats")?.jsonArray
+                    ?: return@withTimeoutOrNull null
+
+                val bestVideoUrl = adaptiveFormats.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val rawMime = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    if (!rawMime.startsWith("video/", ignoreCase = true)) return@mapNotNull null
+                    val url = obj["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    val height = obj["height"]?.jsonPrimitive?.intOrNull ?: 480
+                    val isMp4 = rawMime.contains("mp4", ignoreCase = true)
+                    Triple(url, isMp4, height)
+                }.minWithOrNull(
+                    compareBy<Triple<String, Boolean, Int>> { if (it.second) 0 else 1 }
+                        .thenBy { kotlin.math.abs(it.third - 480) },
+                )?.first ?: return@withTimeoutOrNull null
+
+                videoUrlCache[videoId] = CachedVideoUrl(
+                    url = bestVideoUrl,
+                    expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
+                )
+                bestVideoUrl
+            }
+        }.getOrNull()
+    }
+
     suspend fun resolveMusicVideoStreamUrl(videoId: String, title: String, artist: String): String? {
         val cacheKey = "mv_$videoId"
         val now = System.currentTimeMillis()
@@ -313,100 +452,24 @@ class InnerTubeClient @Inject constructor(
         }
 
         val cleanTitle = title.replace(Regex("\\(.*?\\)|\\[.*?]"), "").trim().ifBlank { title }
-        val normalizedTarget = cleanTitle.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").trim()
-        val targetWords = normalizedTarget.split(Regex("\\s+")).filter { it.length >= 2 }
-        val primaryArtist = ArtistNameSplitter.primaryArtist(artist).lowercase()
-        val artistHints = buildList {
-            if (primaryArtist.length >= 2) add(primaryArtist)
-            Regex("\\(([^)]+)\\)|\\[([^]]+)]").findAll(title).forEach { match ->
-                val inside = (match.groupValues[1].ifBlank { match.groupValues[2] })
-                    .lowercase()
-                    .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
-                inside.split(Regex("\\s+"))
-                    .filter { it.length >= 3 && it !in setOf("solo", "ver", "version", "remix", "live", "feat", "audio", "inst", "instrumental") }
-                    .forEach { add(it) }
-            }
-        }.distinct()
-
-        val blacklistedKeywords = listOf(
-            "color coded", "lyric", "lyrics", "han/rom", "rom/han", "eng/rom", "romanized",
-            "karaoke", "instrumental", "cover", "fancam", "reaction", "teaser",
-            "dance practice", "choreography", "nightcore", "slowed", "sped up", "1 hour",
-            "amv", "gacha", "eng sub", "indo sub", "sub indo", "parody",
-        )
-        val officialLabels = listOf(
-            "vevo", "1thek", "smtown", "hybe", "jyp", "yg", "stone music",
-            "genie", "warner", "sony", "universal", "starship", "cube", "rbw",
-        )
-
-        val mvVideoId = runCatching {
+        val searchOutcome = runCatching {
             val query = "$cleanTitle $artist official music video"
             val results = search(query, YTM_VIDEOS_FILTER_PARAMS)
-            results.filterIsInstance<SearchItem.SongItem>()
-                .filter { item ->
-                    if (item.song.videoId.isBlank()) return@filter false
-                    val rawLower = item.song.title.lowercase()
-                    if (blacklistedKeywords.any { rawLower.contains(it) }) return@filter false
-
-                    val candTitle = rawLower.replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
-                    val candArtist = item.song.artist.lowercase()
-                    val titleMatch = if (normalizedTarget.isNotBlank() && candTitle.contains(normalizedTarget)) {
-                        true
-                    } else if (targetWords.isNotEmpty()) {
-                        targetWords.count { candTitle.contains(it) } * 2 >= targetWords.size
-                    } else {
-                        false
-                    }
-                    if (!titleMatch) return@filter false
-
-                    val artistMatch = artistHints.any { hint ->
-                        candArtist.contains(hint) || candTitle.contains(hint)
-                    } || officialLabels.any { candArtist.contains(it) }
-                    artistMatch
-                }
-                .maxByOrNull { item ->
-                    val rawLower = item.song.title.lowercase()
-                    val candTitle = rawLower.replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
-                    val candArtist = item.song.artist.lowercase()
-                    var score = 0
-                    if (rawLower.contains("official music video") ||
-                        rawLower.contains("official mv") ||
-                        rawLower.contains("official m/v") ||
-                        rawLower.contains("official video")
-                    ) {
-                        score += 60
-                    } else if (rawLower.contains("m/v") ||
-                        Regex("\\bmv\\b").containsMatchIn(candTitle) ||
-                        rawLower.contains("music video")
-                    ) {
-                        score += 40
-                    }
-                    if ((primaryArtist.isNotBlank() && candArtist.contains(primaryArtist)) ||
-                        officialLabels.any { candArtist.contains(it) }
-                    ) {
-                        score += 30
-                    }
-                    if (normalizedTarget.isNotBlank() && candTitle.contains(normalizedTarget)) {
-                        score += 20
-                    }
-                    if (rawLower.contains("live") ||
-                        rawLower.contains("stage") ||
-                        rawLower.contains("performance") ||
-                        rawLower.contains("audio")
-                    ) {
-                        score -= 35
-                    }
-                    score
-                }
-                ?.song
-                ?.videoId
-        }.getOrNull()
+            MusicVideoMatcher.pickBestMusicVideo(
+                results = results,
+                title = title,
+                artist = artist,
+            )?.song?.videoId
+        }
+        val mvVideoId = searchOutcome.getOrNull()
 
         if (mvVideoId == null) {
-            videoUrlCache[cacheKey] = CachedVideoUrl(
-                url = "",
-                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
-            )
+            if (searchOutcome.isSuccess) {
+                videoUrlCache[cacheKey] = CachedVideoUrl(
+                    url = "",
+                    expiresAtMs = System.currentTimeMillis() + 2L * 60L * 1000L,
+                )
+            }
             return null
         }
 

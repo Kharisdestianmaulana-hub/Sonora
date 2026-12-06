@@ -105,8 +105,58 @@ class BrowseDetailViewModel @Inject constructor(
     fun playAll(shuffle: Boolean = false) {
         val detail = _uiState.value.detail ?: return
         if (detail.songs.isEmpty()) return
-        val queue = if (shuffle) detail.songs.shuffled() else detail.songs
-        playerConnection.playQueue(queue, startIndex = 0, sourceLabel = detail.title)
+        if (!shuffle) {
+            playerConnection.playQueue(detail.songs, startIndex = 0, sourceLabel = detail.title)
+            return
+        }
+
+        if (detail.continuationToken == null) {
+            val queue = detail.songs.shuffled(kotlin.random.Random(System.nanoTime()))
+            playerConnection.playQueue(
+                songs = queue,
+                startIndex = 0,
+                sourceLabel = detail.title,
+                isShuffled = true,
+                originalOrder = detail.songs,
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            var collected = detail.songs
+            var token: String? = detail.continuationToken
+            var pages = 0
+            playerConnection.setPreparingQueue(true, detail.title)
+            _uiState.update { it.copy(isLoadingMore = true) }
+            try {
+                while (!token.isNullOrBlank() && pages < 20) {
+                    val result = repository.getBrowseContinuation(token).getOrNull() ?: break
+                    val (moreSongs, nextToken) = result
+                    if (moreSongs.isEmpty()) break
+                    collected = collected + moreSongs
+                    token = nextToken
+                    pages++
+                }
+                _uiState.update { state ->
+                    val updated = state.detail?.copy(
+                        songs = collected,
+                        continuationToken = token,
+                    )
+                    state.copy(isLoadingMore = false, detail = updated)
+                }
+                val queue = collected.shuffled(kotlin.random.Random(System.nanoTime()))
+                playerConnection.playQueue(
+                    songs = queue,
+                    startIndex = 0,
+                    sourceLabel = detail.title,
+                    isShuffled = true,
+                    originalOrder = collected,
+                )
+            } finally {
+                _uiState.update { it.copy(isLoadingMore = false) }
+                playerConnection.setPreparingQueue(false)
+            }
+        }
     }
 
     fun playSong(index: Int) {
