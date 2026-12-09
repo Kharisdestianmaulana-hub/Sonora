@@ -24,6 +24,18 @@
 
 ---
 
+## Screenshots
+
+| Home | Full Player | Synced Lyrics | Sonora Vibes |
+| :---: | :---: | :---: | :---: |
+| <img src="screenshots/home.webp" alt="Home Screen" width="200" /> | <img src="screenshots/player.webp" alt="Full Player" width="200" /> | <img src="screenshots/lyrics.webp" alt="Synced Lyrics" width="200" /> | <img src="screenshots/vibes.webp" alt="Sonora Vibes" width="200" /> |
+
+| Offline Downloads | Analytics | Sonora Wrapped | Driving Mode |
+| :---: | :---: | :---: | :---: |
+| <img src="screenshots/downloads.webp" alt="Offline Downloads" width="200" /> | <img src="screenshots/analytics.webp" alt="Analytics" width="200" /> | <img src="screenshots/wrapped.webp" alt="Sonora Wrapped" width="200" /> | <img src="screenshots/driving.webp" alt="Driving Mode" width="200" /> |
+
+---
+
 ## What's New in v1.3.0
 
 See [CHANGELOG.md](CHANGELOG.md) for the full release history.
