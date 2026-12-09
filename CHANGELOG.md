@@ -12,7 +12,7 @@ All notable changes to **Sonora** are documented in this file.
 - **In-App Update Checker:** Automatic GitHub Releases version check in Settings / About Sonora.
 - **Batch Playlist & Album Download:** One-tap `Download All` queueing for playlists and albums via `OfflineDownloadManager`.
 - **Now Playing Share Card:** Exportable aesthetic track share cards with dynamic artwork colors and `ExpressiveFlower` framing.
-- **Instant Playback Optimization:** Parallel `IOS` + `ANDROID_VR` + `NewPipe` stream resolution, faster ExoPlayer `DefaultLoadControl` startup buffer (`500–750ms`), and Home top-track pre-warming.
+- **Instant Playback & Smart Network Modes:** Parallel `IOS` + `ANDROID_VR` + `NewPipe` stream racing, persistent stream URL cache, `OkHttpDataSource` + `500ms` `DefaultLoadControl` startup buffer, and cross-screen `AudioPrewarmer` (256 KB `SimpleCache` pre-buffering) with **Auto (Wi-Fi)**, **Always Instant**, and **Data Saver** auto-detection.
 
 ## [1.2.0] - 2026-12-06
 
