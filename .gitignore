@@ -10,3 +10,8 @@ build/
 .cxx
 *.apk
 *.aab
+
+# Local AI tracking files (never push)
+GEMINI.md
+PROJECT_MAP.md
+UPDATES.md
