@@ -106,7 +106,7 @@ fun HomeScreen(
     val wrappedSummary by viewModel.wrappedSummary.collectAsStateWithLifecycle()
     val heavyRotationSongs by viewModel.heavyRotationSongs.collectAsStateWithLifecycle()
     val favoriteArtists by viewModel.favoriteArtists.collectAsStateWithLifecycle()
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val currentVideoId by viewModel.currentVideoId.collectAsStateWithLifecycle()
     val spacing = LocalSonoraSpacing.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var optionsSong by remember { mutableStateOf<Song?>(null) }
@@ -425,7 +425,7 @@ fun HomeScreen(
                                                 rowSongs.forEach { song ->
                                                     SpeedDialTile(
                                                         song = song,
-                                                        isCurrentlyPlaying = song.videoId == playbackState.currentSong?.videoId,
+                                                        isCurrentlyPlaying = song.videoId == currentVideoId,
                                                         onClick = { viewModel.playSong(song, recentlyPlayed) },
                                                         onLongClick = { optionsSong = song },
                                                         modifier = Modifier.weight(1f),
@@ -525,6 +525,61 @@ fun HomeScreen(
                             }
                         }
 
+                        if (uiState.releaseRadar.isNotEmpty()) {
+                            item(key = "home_release_radar") {
+                                Column(verticalArrangement = Arrangement.spacedBy(spacing.spaceMd)) {
+                                    ExpressiveSectionHeader(
+                                        title = "Baru dari Artis Favoritmu",
+                                        badge = "Release Radar",
+                                        modifier = Modifier.padding(horizontal = spacing.spaceLg),
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = spacing.spaceLg),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+                                    ) {
+                                        itemsIndexed(
+                                            uiState.releaseRadar,
+                                            key = { _, it -> "radar_${it.browseId}" },
+                                        ) { idx, album ->
+                                            val subtitle = if (!album.year.isNullOrBlank()) {
+                                                "${album.artist} • ${album.year}"
+                                            } else {
+                                                album.artist
+                                            }
+                                            MediaCard(
+                                                title = album.title,
+                                                subtitle = subtitle,
+                                                thumbnailUrl = album.thumbnailUrl,
+                                                showPlayBadge = false,
+                                                toneIndex = idx,
+                                                onClick = { onOpenBrowseDetail(album.browseId) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (uiState.chartSongs.isNotEmpty() || uiState.isLoadingCharts) {
+                            item(key = "home_music_charts") {
+                                MusicChartsSection(
+                                    region = uiState.chartRegion,
+                                    songs = uiState.chartSongs,
+                                    isLoading = uiState.isLoadingCharts,
+                                    currentVideoId = currentVideoId,
+                                    onSelectRegion = viewModel::selectChartRegion,
+                                    onSongClick = { song ->
+                                        viewModel.playSong(
+                                            song,
+                                            uiState.chartSongs,
+                                            "Tangga Lagu ${uiState.chartRegion.label}",
+                                        )
+                                    },
+                                    onSongLongClick = { song -> optionsSong = song },
+                                )
+                            }
+                        }
+
                         if (likedSongs.isNotEmpty()) {
                             item(key = "home_liked_songs") {
                                 val displayedLiked = likedSongs.take(12)
@@ -559,7 +614,7 @@ fun HomeScreen(
                         items(uiState.sections, key = { it.title }) { section ->
                             HomeSectionBlock(
                                 section = section,
-                                currentVideoId = playbackState.currentSong?.videoId,
+                                currentVideoId = currentVideoId,
                                 onSongClick = { song, allSongs ->
                                     viewModel.playSong(song, allSongs, section.title)
                                 },
@@ -813,7 +868,17 @@ private fun HomeSectionBlock(
                 contentPadding = PaddingValues(horizontal = spacing.spaceLg),
                 horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
             ) {
-                itemsIndexed(section.items) { idx, item ->
+                itemsIndexed(
+                    items = section.items,
+                    key = { idx, item ->
+                        when (item) {
+                            is SearchItem.SongItem -> "s_${item.song.videoId}_$idx"
+                            is SearchItem.AlbumItem -> "al_${item.browseId}_$idx"
+                            is SearchItem.PlaylistItem -> "pl_${item.browseId}_$idx"
+                            is SearchItem.ArtistItem -> "ar_${item.browseId}_$idx"
+                        }
+                    },
+                ) { idx, item ->
                     when (item) {
                         is SearchItem.SongItem -> MediaCard(
                             title = item.song.title,
@@ -996,6 +1061,184 @@ private fun MediaCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MusicChartsSection(
+    region: MusicChartRegion,
+    songs: List<Song>,
+    isLoading: Boolean,
+    currentVideoId: String?,
+    onSelectRegion: (MusicChartRegion) -> Unit,
+    onSongClick: (Song) -> Unit,
+    onSongLongClick: (Song) -> Unit,
+) {
+    val spacing = LocalSonoraSpacing.current
+    val haptic = LocalHapticFeedback.current
+    val displayedSongs = remember(songs) { songs.take(12) }
+    val columns = remember(displayedSongs) { displayedSongs.chunked(3) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.spaceMd)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.spaceLg),
+            verticalArrangement = Arrangement.spacedBy(spacing.spaceSm),
+        ) {
+            ExpressiveSectionHeader(
+                title = "Tangga Lagu Musik",
+                badge = if (displayedSongs.isNotEmpty()) "Top ${displayedSongs.size}" else null,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MusicChartRegion.entries.forEachIndexed { idx, item ->
+                    val selected = region == item
+                    Surface(
+                        shape = expressiveConnectedShape(idx, MusicChartRegion.entries.size),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        modifier = Modifier
+                            .clip(expressiveConnectedShape(idx, MusicChartRegion.entries.size))
+                            .clickable { onSelectRegion(item) },
+                    ) {
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isLoading && displayedSongs.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp))
+            }
+        } else {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = spacing.spaceLg),
+                horizontalArrangement = Arrangement.spacedBy(spacing.spaceMd),
+            ) {
+                itemsIndexed(
+                    items = columns,
+                    key = { colIdx, _ -> "chart_col_${region.code}_$colIdx" },
+                ) { colIdx, colSongs ->
+                    Column(
+                        modifier = Modifier.width(292.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        colSongs.forEachIndexed { rowIdx, song ->
+                            val rank = colIdx * 3 + rowIdx + 1
+                            val isPlaying = currentVideoId == song.videoId
+                            val rowShape = expressiveSegmentedShape(rowIdx, colSongs.size)
+                            val (rankBg, rankFg) = when (rank) {
+                                1 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                                2 -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                3 -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceContainer to MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+
+                            Surface(
+                                shape = rowShape,
+                                color = if (isPlaying) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .combinedClickable(
+                                        onClick = { onSongClick(song) },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onSongLongClick(song)
+                                        },
+                                    ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(width = 30.dp, height = 28.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(rankBg),
+                                    ) {
+                                        Text(
+                                            text = "#$rank",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                            ),
+                                            color = rankFg,
+                                        )
+                                    }
+                                    AsyncImage(
+                                        model = song.thumbnailUrl,
+                                        contentDescription = song.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = song.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                                            ),
+                                            color = if (isPlaying) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = song.artist,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

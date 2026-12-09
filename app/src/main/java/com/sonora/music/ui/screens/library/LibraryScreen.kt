@@ -1,9 +1,14 @@
 package com.sonora.music.ui.screens.library
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -48,8 +53,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sync
@@ -58,6 +66,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -82,6 +91,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,9 +123,10 @@ import com.sonora.music.ui.components.expressiveSegmentedShape
 import com.sonora.music.ui.theme.LocalSonoraSpacing
 
 enum class LibraryFilter(val label: String) {
-    LIKED("Liked Songs"),
-    DOWNLOADED("Downloaded"),
-    PLAYLISTS("Playlists"),
+    LIKED("Disukai"),
+    DOWNLOADED("Unduhan"),
+    PLAYLISTS("Playlist"),
+    LOCAL("Lokal"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,14 +144,38 @@ fun LibraryScreen(
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
     val downloadedSongs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val localSongs by viewModel.localSongs.collectAsStateWithLifecycle()
+    val hasAudioPermission by viewModel.hasAudioPermission.collectAsStateWithLifecycle()
+    val isScanningLocal by viewModel.isScanningLocal.collectAsStateWithLifecycle()
+    val pendingDeleteSender by viewModel.pendingDeleteSender.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val spacing = LocalSonoraSpacing.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var activeFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var pendingConfirmLocalDelete by remember { mutableStateOf<Song?>(null) }
     var playlistLinkUrl by remember { mutableStateOf("") }
     val bottomPadding = if (hasMiniPlayer) 156.dp else 88.dp
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.refreshLocalPermissionAndScan()
+        }
+    }
+
+    val deleteSenderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        viewModel.onLocalDeleteConfirmed(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(pendingDeleteSender) {
+        val sender = pendingDeleteSender ?: return@LaunchedEffect
+        deleteSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -269,6 +304,9 @@ fun LibraryScreen(
                         onPlayAll = { shuffle ->
                             viewModel.playCollection(likedSongs, shuffle = shuffle, sourceLabel = "Liked Songs")
                         },
+                        extraActionLabel = "Unduh",
+                        extraActionIcon = Icons.Filled.DownloadForOffline,
+                        onExtraAction = { viewModel.downloadAll(likedSongs) },
                         onSongClick = { song, list ->
                             viewModel.playSong(song, list, "Liked Songs")
                         },
@@ -309,7 +347,9 @@ fun LibraryScreen(
                         onPlayAll = { shuffle ->
                             viewModel.playCollection(downloadedSongs, shuffle = shuffle, sourceLabel = "Downloads")
                         },
-                        onOpenFolder = { openSonoraDownloadsFolder(context) },
+                        extraActionLabel = "Folder",
+                        extraActionIcon = Icons.Outlined.FolderOpen,
+                        onExtraAction = { openSonoraDownloadsFolder(context) },
                         onSongClick = { song, list ->
                             viewModel.playSong(song, list, "Downloads")
                         },
@@ -328,6 +368,79 @@ fun LibraryScreen(
                             }
                         },
                     )
+                }
+            }
+
+            LibraryFilter.LOCAL -> {
+                when {
+                    !hasAudioPermission -> {
+                        EmptyStateView(
+                            icon = Icons.Filled.MusicNote,
+                            title = "Izinkan Akses Musik Lokal",
+                            description = "Sonora dapat memindai file MP3, M4A, FLAC, dan audio lainnya di penyimpanan HP untuk diputar offline beserta lirik LRCLIB.",
+                            primaryActionLabel = "Izinkan Akses Audio",
+                            onPrimaryAction = {
+                                audioPermissionLauncher.launch(viewModel.requiredAudioPermission())
+                            },
+                        )
+                    }
+
+                    isScanningLocal && localSongs.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+
+                    localSongs.isEmpty() -> {
+                        EmptyStateView(
+                            icon = Icons.Filled.MusicNote,
+                            title = "Belum ada musik lokal ditemukan",
+                            description = "Simpan file audio di folder Music atau Downloads pada penyimpanan perangkatmu, lalu pindai ulang.",
+                            primaryActionLabel = "Pindai Ulang",
+                            onPrimaryAction = viewModel::scanLocalMusic,
+                        )
+                    }
+
+                    else -> {
+                        val totalMinutes = (localSongs.sumOf { it.durationMs } / 60_000L).coerceAtLeast(1L)
+                        LibrarySongCollectionView(
+                            title = "Musik Lokal HP",
+                            subtitle = "${localSongs.size} lagu • $totalMinutes mnt",
+                            headerIcon = Icons.Filled.MusicNote,
+                            songs = localSongs,
+                            currentVideoId = playbackState.currentSong?.videoId,
+                            bottomPadding = bottomPadding,
+                            onPlayAll = { shuffle ->
+                                viewModel.playCollection(localSongs, shuffle = shuffle, sourceLabel = "Musik Lokal")
+                            },
+                            extraActionLabel = "Pindai",
+                            extraActionIcon = Icons.Filled.Refresh,
+                            onExtraAction = viewModel::scanLocalMusic,
+                            onSongClick = { song, list ->
+                                viewModel.playSong(song, list, "Musik Lokal")
+                            },
+                            trailingContent = { song ->
+                                IconButton(
+                                    onClick = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            viewModel.deleteLocalSong(song)
+                                        } else {
+                                            pendingConfirmLocalDelete = song
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DeleteOutline,
+                                        contentDescription = "Hapus file audio",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -546,6 +659,31 @@ fun LibraryScreen(
                 Spacer(modifier = Modifier.height(spacing.spaceMd))
             }
         }
+
+        pendingConfirmLocalDelete?.let { songToDelete ->
+            AlertDialog(
+                onDismissRequest = { pendingConfirmLocalDelete = null },
+                title = { Text("Hapus File Audio?") },
+                text = {
+                    Text("File \"${songToDelete.title}\" akan dihapus permanen dari penyimpanan perangkat.")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingConfirmLocalDelete = null
+                            viewModel.deleteLocalSong(songToDelete)
+                        },
+                    ) {
+                        Text("Hapus")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingConfirmLocalDelete = null }) {
+                        Text("Batal")
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -564,7 +702,9 @@ private fun LibrarySongCollectionView(
     currentVideoId: String?,
     bottomPadding: androidx.compose.ui.unit.Dp,
     onPlayAll: (shuffle: Boolean) -> Unit,
-    onOpenFolder: (() -> Unit)? = null,
+    extraActionLabel: String? = null,
+    extraActionIcon: ImageVector? = null,
+    onExtraAction: (() -> Unit)? = null,
     onSongClick: (Song, List<Song>) -> Unit,
     trailingContent: @Composable (Song) -> Unit,
 ) {
@@ -651,7 +791,7 @@ private fun LibrarySongCollectionView(
                                 )
                             }
                         }
-                        val buttonCount = if (onOpenFolder != null) 3 else 2
+                        val buttonCount = if (onExtraAction != null && extraActionLabel != null && extraActionIcon != null) 3 else 2
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -671,14 +811,14 @@ private fun LibrarySongCollectionView(
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 onClick = { onPlayAll(true) },
                             )
-                            if (onOpenFolder != null) {
+                            if (onExtraAction != null && extraActionLabel != null && extraActionIcon != null) {
                                 ExpressiveConnectedButton(
-                                    text = "Folder",
-                                    icon = Icons.Outlined.FolderOpen,
+                                    text = extraActionLabel,
+                                    icon = extraActionIcon,
                                     shape = expressiveConnectedShape(2, buttonCount),
                                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    onClick = onOpenFolder,
+                                    onClick = onExtraAction,
                                 )
                             }
                         }

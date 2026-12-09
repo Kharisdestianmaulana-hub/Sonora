@@ -37,6 +37,9 @@ interface SonoraDao {
     @Query("UPDATE songs SET isDownloaded = :downloaded, localFilePath = :localPath WHERE videoId = :videoId")
     suspend fun updateDownloadStatus(videoId: String, downloaded: Boolean, localPath: String?)
 
+    @Query("DELETE FROM songs WHERE videoId = :videoId")
+    suspend fun deleteSongById(videoId: String)
+
     @Query("UPDATE songs SET lastPlayedAt = :playedAt WHERE videoId = :videoId")
     suspend fun updateLastPlayedAt(videoId: String, playedAt: Long)
 

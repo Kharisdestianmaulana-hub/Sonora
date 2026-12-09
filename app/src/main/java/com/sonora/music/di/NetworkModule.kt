@@ -14,6 +14,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -31,14 +32,18 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideHttpClient(json: Json): HttpClient = HttpClient(OkHttp) {
+    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .retryOnConnectionFailure(true)
+        .connectionPool(ConnectionPool(8, 60, TimeUnit.SECONDS))
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    @Provides
+    @Singleton
+    fun provideHttpClient(json: Json, okHttpClient: OkHttpClient): HttpClient = HttpClient(OkHttp) {
         engine {
-            config {
-                retryOnConnectionFailure(true)
-                connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
-                connectTimeout(8, TimeUnit.SECONDS)
-                readTimeout(10, TimeUnit.SECONDS)
-            }
+            preconfigured = okHttpClient
         }
         install(ContentNegotiation) {
             json(json)

@@ -7,11 +7,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.sonora.music.data.local.NetworkMonitor
+import com.sonora.music.data.local.SettingsDataStore
 import com.sonora.music.data.local.dao.SonoraDao
 import com.sonora.music.data.remote.innertube.InnerTubeClient
 import com.sonora.music.data.remote.innertube.InnerTubeConfig
@@ -20,7 +22,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import java.io.File
 import javax.inject.Singleton
 
@@ -46,14 +50,14 @@ object PlayerModule {
     fun provideResolvingDataSourceFactory(
         @ApplicationContext context: Context,
         cache: SimpleCache,
+        okHttpClient: OkHttpClient,
         innerTubeClient: InnerTubeClient,
         dao: SonoraDao,
+        networkMonitor: NetworkMonitor,
+        settingsDataStore: SettingsDataStore,
     ): DataSource.Factory {
-        val upstreamFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(InnerTubeConfig.ANDROID_VR_USER_AGENT)
-            .setConnectTimeoutMs(8_000)
-            .setReadTimeoutMs(10_000)
-            .setAllowCrossProtocolRedirects(true)
+        val upstreamFactory = OkHttpDataSource.Factory(okHttpClient)
+            .setUserAgent(InnerTubeConfig.IOS_USER_AGENT)
 
         val defaultDataSourceFactory = DefaultDataSource.Factory(context, upstreamFactory)
 
@@ -78,7 +82,9 @@ object PlayerModule {
                         .build()
                 } else {
                     val streamInfo = runBlocking {
-                        innerTubeClient.resolveAudioStream(videoId)
+                        val mode = settingsDataStore.settingsFlow.first().playbackNetworkMode
+                        val dataSaver = networkMonitor.shouldUseDataSaverBitrate(mode)
+                        innerTubeClient.resolveAudioStream(videoId, preferDataSaver = dataSaver)
                     }
                     dataSpec.buildUpon()
                         .setUri(Uri.parse(streamInfo.url))

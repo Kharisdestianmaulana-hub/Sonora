@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -74,8 +75,18 @@ class SonoraPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000, // minBufferMs
+                50_000, // maxBufferMs
+                500,    // bufferForPlaybackMs (fast 0.5s startup)
+                1_000,  // bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+
         fun buildExoPlayer(handleAudioFocus: Boolean): ExoPlayer =
             ExoPlayer.Builder(this)
+                .setLoadControl(loadControl)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
                 .setAudioAttributes(audioAttributes, handleAudioFocus)
                 .setHandleAudioBecomingNoisy(true)

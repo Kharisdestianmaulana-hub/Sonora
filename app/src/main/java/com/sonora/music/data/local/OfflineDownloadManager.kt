@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
@@ -69,6 +70,26 @@ class OfflineDownloadManager @Inject constructor(
         withContext(Dispatchers.IO) {
             runCatching { innerTubeClient.getAvailableAudioFormats(videoId) }
         }
+
+    fun downloadAll(songs: List<Song>): Int {
+        val pending = songs
+            .distinctBy { it.videoId }
+            .filter { song ->
+                !song.isDownloaded &&
+                    !song.videoId.startsWith("local_") &&
+                    song.videoId !in _downloadProgress.value
+            }
+        if (pending.isEmpty()) return 0
+
+        scope.launch(Dispatchers.IO) {
+            for (song in pending) {
+                val existing = dao.getSongById(song.videoId)
+                if (existing?.isDownloaded == true) continue
+                downloadSong(song)
+            }
+        }
+        return pending.size
+    }
 
     suspend fun downloadSong(
         song: Song,

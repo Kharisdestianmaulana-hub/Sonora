@@ -672,6 +672,66 @@ object InnerTubeParser {
         return upgradeThumbnailUrl(raw)
     }
 
+    fun parseChartSongs(root: JsonObject): List<Song> {
+        val sectionList = root
+            .obj("contents")
+            ?.obj("singleColumnBrowseResultsRenderer")
+            ?.arr("tabs")
+            ?.firstOrNull()?.jsonObject
+            ?.obj("tabRenderer")
+            ?.obj("content")
+            ?.obj("sectionListRenderer")
+            ?.arr("contents")
+            ?: return emptyList()
+
+        val prioritizedSongs = mutableListOf<Song>()
+        val fallbackSongs = mutableListOf<Song>()
+
+        for (element in sectionList) {
+            val secObj = element.jsonObject
+            val carousel = secObj.obj("musicCarouselShelfRenderer")
+            val shelf = secObj.obj("musicShelfRenderer")
+
+            val title = carousel
+                ?.obj("header")
+                ?.obj("musicCarouselShelfBasicHeaderRenderer")
+                ?.obj("title")
+                ?.extractRunsText()
+                ?: shelf
+                    ?.obj("title")
+                    ?.extractRunsText()
+                ?: ""
+
+            val isExcluded = title.contains("video", ignoreCase = true) ||
+                title.contains("podcast", ignoreCase = true) ||
+                title.contains("artist", ignoreCase = true) ||
+                title.contains("artis", ignoreCase = true)
+            if (isExcluded) continue
+
+            val isPrioritized = title.contains("song", ignoreCase = true) ||
+                title.contains("lagu", ignoreCase = true) ||
+                title.contains("trending", ignoreCase = true) ||
+                title.contains("top", ignoreCase = true)
+
+            val entries = carousel?.arr("contents") ?: shelf?.arr("contents") ?: continue
+            for (entry in entries) {
+                val obj = entry.jsonObject
+                val parsed = obj.obj("musicResponsiveListItemRenderer")?.let(::parseResponsiveItem)
+                    ?: obj.obj("musicTwoRowItemRenderer")?.let(::parseTwoRowItem)
+                if (parsed is SearchItem.SongItem) {
+                    if (isPrioritized) {
+                        prioritizedSongs += parsed.song
+                    } else {
+                        fallbackSongs += parsed.song
+                    }
+                }
+            }
+        }
+
+        val combined = if (prioritizedSongs.isNotEmpty()) prioritizedSongs else fallbackSongs
+        return combined.distinctBy { it.videoId }.take(20)
+    }
+
     internal fun upgradeThumbnailUrl(url: String?, size: Int = 544): String? {
         if (url.isNullOrBlank()) return null
         return when {

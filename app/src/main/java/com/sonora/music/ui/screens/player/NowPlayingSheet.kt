@@ -84,12 +84,17 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -118,8 +123,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -142,11 +150,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
@@ -210,7 +220,10 @@ fun NowPlayingScreen(
     val isVideoMode by viewModel.isVideoMode.collectAsStateWithLifecycle()
     var showQueueSheet by remember { mutableStateOf(false) }
     var showAudioTimerSheet by remember { mutableStateOf(false) }
+    var showSleepTimerSheet by remember { mutableStateOf(false) }
     var showArtistPickerSheet by remember { mutableStateOf(false) }
+    var showShareChoiceSheet by remember { mutableStateOf(false) }
+    var showTrackShareCardDialog by remember { mutableStateOf(false) }
     var songForOptionsSheet by remember { mutableStateOf<com.sonora.music.domain.model.Song?>(null) }
 
     val configuration = LocalConfiguration.current
@@ -1085,7 +1098,7 @@ fun NowPlayingScreen(
                             formatDurationMs(playbackState.sleepTimerRemainingMs ?: 0L)
                         else -> "Timer"
                     }
-                    TextButton(onClick = { showAudioTimerSheet = true }) {
+                    TextButton(onClick = { showSleepTimerSheet = true }) {
                         Icon(
                             imageVector = Icons.Filled.Timer,
                             contentDescription = null,
@@ -1157,21 +1170,12 @@ fun NowPlayingScreen(
                                     }
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { isDrivingMode = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DirectionsCar,
-                                        contentDescription = "Mode Berkendara",
-                                        tint = topTint,
-                                    )
-                                }
-                                IconButton(onClick = { showAudioTimerSheet = true }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.MoreVert,
-                                        contentDescription = "Opsi audio & timer",
-                                        tint = topTint,
-                                    )
-                                }
+                            IconButton(onClick = { showAudioTimerSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = "Opsi lagu & audio",
+                                    tint = topTint,
+                                )
                             }
                         }
 
@@ -1597,14 +1601,7 @@ fun NowPlayingScreen(
                                 title = "Bagikan Lagu",
                                 onClick = {
                                     showAudioTimerSheet = false
-                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(
-                                            Intent.EXTRA_TEXT,
-                                            "${song.title} • ${song.artist}\nhttps://music.youtube.com/watch?v=${song.videoId}",
-                                        )
-                                    }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Bagikan Lagu"))
+                                    showShareChoiceSheet = true
                                 },
                             )
                         }
@@ -1694,13 +1691,46 @@ fun NowPlayingScreen(
                             )
                         }
                     }
+                }
+            }
+        }
 
-                    // Section 3: Sleep Timer (Expressive Pill Buttons)
-                    Text(
-                        text = "Sleep Timer",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+        if (showSleepTimerSheet) {
+            ModalBottomSheet(onDismissRequest = { showSleepTimerSheet = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.spaceLg, vertical = spacing.spaceSm)
+                        .navigationBarsPadding(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Timer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column {
+                            Text(
+                                text = "Sleep Timer",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            )
+                            val activeStatus = when {
+                                playbackState.sleepAfterCurrentTrack -> "Berhenti setelah lagu ini selesai"
+                                playbackState.sleepTimerRemainingMs != null ->
+                                    "Berhenti dalam ${formatDurationMs(playbackState.sleepTimerRemainingMs ?: 0L)}"
+                                else -> "Pilih durasi sebelum pemutaran berhenti otomatis"
+                            }
+                            Text(
+                                text = activeStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -1714,12 +1744,12 @@ fun NowPlayingScreen(
                                     .clip(CircleShape)
                                     .clickable {
                                         viewModel.startSleepTimer(mins)
-                                        showAudioTimerSheet = false
+                                        showSleepTimerSheet = false
                                     },
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(vertical = 11.dp),
+                                    modifier = Modifier.padding(vertical = 12.dp),
                                 ) {
                                     Text(
                                         text = "${mins}m",
@@ -1740,12 +1770,12 @@ fun NowPlayingScreen(
                                 .clip(CircleShape)
                                 .clickable {
                                     viewModel.setSleepAfterCurrentTrack()
-                                    showAudioTimerSheet = false
+                                    showSleepTimerSheet = false
                                 },
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
+                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
                             ) {
                                 Text(
                                     text = "Akhir Lagu",
@@ -1769,12 +1799,12 @@ fun NowPlayingScreen(
                                 .clip(CircleShape)
                                 .clickable {
                                     viewModel.cancelSleepTimer()
-                                    showAudioTimerSheet = false
+                                    showSleepTimerSheet = false
                                 },
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 11.dp),
+                                modifier = Modifier.padding(vertical = 12.dp),
                             ) {
                                 Text(
                                     text = "Batalkan Sleep Timer",
@@ -1784,6 +1814,7 @@ fun NowPlayingScreen(
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.height(spacing.spaceSm))
                 }
             }
         }
@@ -1828,6 +1859,73 @@ fun NowPlayingScreen(
                     Spacer(modifier = Modifier.height(spacing.spaceMd))
                 }
             }
+        }
+
+        if (showShareChoiceSheet) {
+            ModalBottomSheet(onDismissRequest = { showShareChoiceSheet = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.spaceLg, vertical = spacing.spaceSm)
+                        .navigationBarsPadding(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Bagikan Lagu",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            OptionsSheetRow(
+                                icon = Icons.Filled.Image,
+                                title = "Bagikan Kartu Lagu (Gambar)",
+                                onClick = {
+                                    showShareChoiceSheet = false
+                                    showTrackShareCardDialog = true
+                                },
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
+                            OptionsSheetRow(
+                                icon = Icons.Filled.Link,
+                                title = if (song.videoId.startsWith("local_")) {
+                                    "Bagikan Judul & Artis (Teks)"
+                                } else {
+                                    "Bagikan Tautan Lagu (Teks)"
+                                },
+                                onClick = {
+                                    showShareChoiceSheet = false
+                                    val shareText = if (song.videoId.startsWith("local_")) {
+                                        "${song.title} • ${song.artist}"
+                                    } else {
+                                        "${song.title} • ${song.artist}\nhttps://music.youtube.com/watch?v=${song.videoId}"
+                                    }
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareText)
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, "Bagikan Lagu"))
+                                },
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(spacing.spaceMd))
+                }
+            }
+        }
+
+        if (showTrackShareCardDialog) {
+            TrackShareCardPreviewDialog(
+                song = song,
+                accentColorInt = MaterialTheme.colorScheme.primary.toArgb(),
+                onDismiss = { showTrackShareCardDialog = false },
+            )
         }
 
         SongOptionsHost(
@@ -2466,6 +2564,103 @@ private fun NowPlayingDesktopLayout(
             }
         }
     }
+}
+
+@Composable
+private fun TrackShareCardPreviewDialog(
+    song: com.sonora.music.domain.model.Song,
+    accentColorInt: Int,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var renderedCard by remember(song.videoId) { mutableStateOf<RenderedTrackShareCard?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(song.videoId) {
+        renderedCard = TrackShareCardRenderer.renderCard(context, song, accentColorInt)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kartu Lagu Sonora", fontWeight = FontWeight.Bold) },
+        text = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val card = renderedCard
+                if (card == null) {
+                    CircularProgressIndicator()
+                } else {
+                    androidx.compose.foundation.Image(
+                        bitmap = card.bitmap.asImageBitmap(),
+                        contentDescription = song.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(20.dp)),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = renderedCard != null,
+                onClick = {
+                    val card = renderedCard ?: return@Button
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, card.shareUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Bagikan Kartu Lagu"))
+                },
+            ) {
+                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Bagikan")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    enabled = renderedCard != null && !isSaving,
+                    onClick = {
+                        val card = renderedCard ?: return@TextButton
+                        scope.launch {
+                            isSaving = true
+                            TrackShareCardRenderer.saveToGallery(context, card.bitmap)
+                                .onSuccess {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Kartu lagu disimpan ke Galeri",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                                .onFailure { err ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        err.localizedMessage ?: "Gagal menyimpan",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            isSaving = false
+                        }
+                    },
+                ) {
+                    Icon(Icons.Filled.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Simpan")
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Tutup")
+                }
+            }
+        },
+    )
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

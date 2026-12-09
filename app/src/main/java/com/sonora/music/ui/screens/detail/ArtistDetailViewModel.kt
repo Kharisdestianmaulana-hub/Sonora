@@ -37,6 +37,7 @@ class ArtistDetailViewModel @Inject constructor(
                 repository.getArtistDetail(browseIdOrName)
                     .onSuccess { detail ->
                         _uiState.update { it.copy(isLoading = false, detail = detail) }
+                        playerConnection.prewarmVisibleTracks(detail.topSongs.take(3).map { it.videoId })
                     }
                     .onFailure { err ->
                         _uiState.update {

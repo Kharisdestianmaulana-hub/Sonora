@@ -2,17 +2,18 @@
 
 All notable changes to **Sonora** are documented in this file.
 
-## [1.3.0] - Planned (Unreleased)
+## [1.3.0] - 2026-12-10
 
-### Planned
-- **On-Device Local Music:** `MediaStore` audio scanner for playing local `MP3` / `M4A` / `FLAC` tracks in Library with LRCLIB lyrics support.
-- **Share to Sonora:** Handle YouTube, YouTube Music, and Spotify links directly from the Android Share sheet (`ACTION_SEND`).
+### Added
+- **Instant Playback & Smart Network Modes:** Parallel `IOS` + `ANDROID_VR` + `NewPipe` stream racing, persistent stream URL disk cache, `OkHttpDataSource` + `500ms` `DefaultLoadControl` startup buffer, and cross-screen `AudioPrewarmer` (256 KB `SimpleCache` pre-buffering) with **Auto (Wi-Fi)**, **Always Instant**, and **Data Saver** auto-detection.
 - **Release Radar (*Baru dari Artis Favoritmu*):** Home section showing new singles and albums from top played local artists.
 - **Music Charts on Home (*Tangga Lagu Musik*):** Music-only **Indonesia | Global** Top Songs chart section on Home with rank badges.
-- **In-App Update Checker:** Automatic GitHub Releases version check in Settings / About Sonora.
-- **Batch Playlist & Album Download:** One-tap `Download All` queueing for playlists and albums via `OfflineDownloadManager`.
+- **On-Device Local Music:** `MediaStore` audio scanner for playing local `MP3` / `M4A` / `FLAC` tracks in Library (`Lokal` tab) with LRCLIB lyrics support and direct local file deletion.
+- **Batch Playlist & Album Download:** One-tap `Download All` queueing for playlists, albums, and liked songs via `OfflineDownloadManager`.
+- **Share to Sonora:** Handle YouTube, YouTube Music, and Spotify links directly from the Android Share sheet (`ACTION_SEND`).
 - **Now Playing Share Card:** Exportable aesthetic track share cards with dynamic artwork colors and `ExpressiveFlower` framing.
-- **Instant Playback & Smart Network Modes:** Parallel `IOS` + `ANDROID_VR` + `NewPipe` stream racing, persistent stream URL cache, `OkHttpDataSource` + `500ms` `DefaultLoadControl` startup buffer, and cross-screen `AudioPrewarmer` (256 KB `SimpleCache` pre-buffering) with **Auto (Wi-Fi)**, **Always Instant**, and **Data Saver** auto-detection.
+- **In-App Update Checker & Auto-Installer:** GitHub Releases checker distinguishing **Stable**, **Beta**, and **Minor** updates, optional background `WorkManager` notifications (disabled by default), and direct in-app APK download & installation.
+- **Adaptive Animated Onboarding:** 4-page Fresh Install onboarding and 2-page Update (*What's New*) onboarding with animated `ExpressiveFlower` halo and Smart Preferences.
 
 ## [1.2.0] - 2026-12-06
 

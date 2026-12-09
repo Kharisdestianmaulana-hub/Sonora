@@ -2,6 +2,7 @@ package com.sonora.music.ui.screens.detail
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sonora.music.data.local.OfflineDownloadManager
 import com.sonora.music.domain.model.BrowseDetail
 import com.sonora.music.domain.model.Song
 import com.sonora.music.domain.repository.MusicRepository
@@ -25,12 +26,17 @@ data class BrowseDetailUiState(
 class BrowseDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
     private val playerConnection: PlayerConnection,
+    private val downloadManager: OfflineDownloadManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BrowseDetailUiState())
     val uiState: StateFlow<BrowseDetailUiState> = _uiState.asStateFlow()
 
     val playbackState = playerConnection.state
+    val downloadingIds = downloadManager.downloadingIds
+
+    private val _batchMessage = MutableStateFlow<String?>(null)
+    val batchMessage: StateFlow<String?> = _batchMessage.asStateFlow()
 
     fun load(browseId: String) {
         viewModelScope.launch {
@@ -51,6 +57,7 @@ class BrowseDetailViewModel @Inject constructor(
                             ),
                         )
                     }
+                    playerConnection.prewarmVisibleTracks(playlist.songs.take(3).map { it.videoId })
                 } else {
                     _uiState.update {
                         it.copy(isLoading = false, error = "Playlist tidak ditemukan")
@@ -63,6 +70,7 @@ class BrowseDetailViewModel @Inject constructor(
                 repository.getBrowseDetail(browseId)
                     .onSuccess { detail ->
                         _uiState.update { it.copy(isLoading = false, detail = detail) }
+                        playerConnection.prewarmVisibleTracks(detail.songs.take(3).map { it.videoId })
                     }
                     .onFailure { err ->
                         _uiState.update {
@@ -163,5 +171,20 @@ class BrowseDetailViewModel @Inject constructor(
         val detail = _uiState.value.detail ?: return
         if (index !in detail.songs.indices) return
         playerConnection.playQueue(detail.songs, startIndex = index, sourceLabel = detail.title)
+    }
+
+    fun downloadAll() {
+        val songs = _uiState.value.detail?.songs.orEmpty()
+        if (songs.isEmpty()) return
+        val queued = downloadManager.downloadAll(songs)
+        _batchMessage.value = if (queued > 0) {
+            "Mengantrekan $queued lagu untuk diunduh luring"
+        } else {
+            "Semua lagu sudah tersimpan atau sedang diunduh"
+        }
+    }
+
+    fun clearBatchMessage() {
+        _batchMessage.value = null
     }
 }

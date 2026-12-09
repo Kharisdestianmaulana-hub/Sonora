@@ -87,6 +87,7 @@ class PlayerConnection @Inject constructor(
     private val settingsDataStore: SettingsDataStore,
     private val json: Json,
     private val widgetUpdater: Lazy<SonoraWidgetUpdater>,
+    private val audioPrewarmer: Lazy<AudioPrewarmer>,
 ) {
     private data class ActiveListeningSession(
         val song: Song,
@@ -315,9 +316,11 @@ class PlayerConnection @Inject constructor(
 
     fun prefetchAudio(videoId: String) {
         if (videoId.isBlank()) return
-        scope.launch {
-            runCatching { repository.resolveAudioStream(videoId) }
-        }
+        audioPrewarmer.get().prewarmQueueTracks(listOf(videoId))
+    }
+
+    fun prewarmVisibleTracks(videoIds: List<String>) {
+        audioPrewarmer.get().prewarmScreenTracks(videoIds)
     }
 
     fun playSong(song: Song, sourceLabel: String = "Sonora") {
@@ -352,10 +355,12 @@ class PlayerConnection @Inject constructor(
             scope.launch { runCatching { repository.recordRecentlyPlayed(song) } }
         }
         // Pre-warm upcoming N+1 and N+2 tracks immediately
-        listOfNotNull(
-            songs.getOrNull(safeIndex + 1)?.videoId,
-            songs.getOrNull(safeIndex + 2)?.videoId,
-        ).forEach(::prefetchAudio)
+        audioPrewarmer.get().prewarmQueueTracks(
+            listOfNotNull(
+                songs.getOrNull(safeIndex + 1)?.videoId,
+                songs.getOrNull(safeIndex + 2)?.videoId,
+            ),
+        )
     }
 
     fun playNext(song: Song) {

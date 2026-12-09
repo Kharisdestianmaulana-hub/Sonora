@@ -21,10 +21,29 @@ internal object InnerTubeConfig {
     const val ANDROID_VR_USER_AGENT =
         "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
 
-    fun webRemixContext(): JsonObject = buildJsonObject {
+    const val IOS_CLIENT_NAME = "IOS"
+    const val IOS_CLIENT_ID = "5"
+    const val IOS_CLIENT_VERSION = "19.29.1"
+    const val IOS_USER_AGENT =
+        "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"
+
+    fun webRemixContext(gl: String = "US", hl: String = "en"): JsonObject = buildJsonObject {
         putJsonObject("client") {
             put("clientName", WEB_REMIX_CLIENT_NAME)
             put("clientVersion", WEB_REMIX_CLIENT_VERSION)
+            put("hl", hl)
+            put("gl", gl)
+        }
+    }
+
+    fun iosContext(): JsonObject = buildJsonObject {
+        putJsonObject("client") {
+            put("clientName", IOS_CLIENT_NAME)
+            put("clientVersion", IOS_CLIENT_VERSION)
+            put("deviceMake", "Apple")
+            put("deviceModel", "iPhone16,2")
+            put("osName", "iPhone")
+            put("osVersion", "17.5.1.21F90")
             put("hl", "en")
             put("gl", "US")
         }

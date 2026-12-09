@@ -24,29 +24,16 @@
 
 ---
 
-## What's New in v1.2.0
+## What's New in v1.3.0
 
 See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
-- **Sonora Vibes:** Vertical TikTok-style Music Video discovery feed (`VerticalPager`) with anti-junk curation, chorus-hook start (~35%), muted MV playback paired cleanly with the recommended track's audio, and disk pre-caching (`SimpleCache`) for instant swipe transitions.
-- **Sonora Wrapped & Recap Hub (Dec 1 – Jan 15):** Animated 8-slide Material You Expressive Story with auto-advance & Play/Pause control, per-slide Gallery export, Sonora-branded share cards, Top 100 local playlist saving with year-distinctive covers, and a visual-first **Recap Hub** with multi-year playlist archives.
-- **Genre Analytics:** Hybrid local + iTunes `primaryGenreName` genre classification across Analytics and Wrapped.
-- **Material You Home Screen Widgets:** `4×1` Compact, `4×2` Expanded (with real-time progress bar & idle Quick Actions), and `2×2` Quick Mix widgets adapting dynamically to wallpaper colors.
-- **Driving Mode & Smart Sleep Timer:** High-contrast large-button **Driving Mode** (`KEEP_SCREEN_ON`) plus 10-second gentle fade-out and *End of Track* Sleep Timer.
-- **Full Player & Home Refinements:** Inverted-U (`∩`) control dock (connected Shuffle/Repeat + proportional Skip 5s/10s), personalized Home sections (*Paling Sering Diputar*, *Artis Favoritmu*, *Lagu Disukai*), and 4-tab navigation (`Home | Vibes | Search | Library`) with Analytics in the Home top bar.
-
----
-
-## Planned for v1.3.0 (Roadmap)
-
-- **On-Device Local Music:** Scan and play local `MP3` / `M4A` / `FLAC` files from device storage via `MediaStore` in the Library tab, with LRCLIB lyrics support.
-- **Share to Sonora:** Open YouTube, YouTube Music, or Spotify song/playlist links directly from Android's Share menu (`ACTION_SEND`).
-- **Release Radar (*Baru dari Artis Favoritmu*):** Automatically surface the latest singles and albums from your top played artists on the Home screen.
-- **Music Charts on Home (*Tangga Lagu Musik*):** Dedicated **Indonesia | Global** Top Songs chart section on Home (audio/songs only, with rank badges).
-- **In-App Update Checker:** Check for new GitHub Releases from Settings / About Sonora with a direct download link.
-- **Batch Playlist & Album Download (*Unduh Semua*):** One-tap queue downloading for entire playlists and albums via `OfflineDownloadManager`.
-- **Now Playing Share Card:** Exportable aesthetic track share cards (`ExpressiveFlower` frame, dynamic artwork palette, title & artist) extending `LyricCardRenderer`.
-- **Instant Playback & Smart Network Modes:** Parallel `IOS` + `ANDROID_VR` + `NewPipe` stream racing, disk-persisted stream URL cache, `OkHttpDataSource` + `500ms` `DefaultLoadControl` startup buffer, and a centralized network-aware `AudioPrewarmer` (256 KB `SimpleCache` pre-buffering across Home, Search, Library, Playlist, and Artist screens) with **Auto (Wi-Fi Recommended)**, **Always Instant**, and **Data Saver** modes.
+- **Instant Playback & Smart Network Modes:** Parallel `IOS` + `ANDROID_VR` + `NewPipe` stream racing, disk-persisted stream URL cache, `OkHttpDataSource` + `500ms` `DefaultLoadControl` startup buffer, and cross-screen `AudioPrewarmer` (256 KB `SimpleCache` pre-buffering) with **Auto (Wi-Fi)**, **Always Instant**, and **Data Saver** auto-detection.
+- **Release Radar & Music Charts on Home:** *Baru dari Artis Favoritmu* surfacing the latest releases from your top played artists, plus a dedicated **Indonesia | Global** Top Songs chart section with rank badges.
+- **On-Device Local Music & Batch Download (*Unduh Semua*):** Scan and play local `MP3` / `M4A` / `FLAC` files from device storage via `MediaStore` (with LRCLIB lyrics & direct file deletion) in the **Lokal** tab, plus one-tap **Unduh Semua** for playlists, albums, and liked songs.
+- **Share to Sonora & Now Playing Share Card:** Open YouTube, YouTube Music, or Spotify links directly from Android's Share sheet (`ACTION_SEND`), and export aesthetic dynamic-color track share cards (`ExpressiveFlower` frame) from the Full Player.
+- **In-App Update Checker & Auto-Installer *(New in v1.3.0)*:** Built-in GitHub Releases checker distinguishing **Stable**, **Beta**, and **Minor** updates, optional background `WorkManager` notifications (disabled by default), and direct in-app APK download & installation for future updates.
+- **Adaptive Animated Onboarding & Player Polish:** 4-page Fresh Install onboarding and 2-page Update (*What's New*) onboarding with animated `ExpressiveFlower` halo, dedicated Sleep Timer bottom sheet, and Driving Mode moved neatly into the Full Player options menu.
 
 ---
 

@@ -18,8 +18,12 @@ import com.sonora.music.domain.model.SearchItem
 import com.sonora.music.domain.model.Song
 import com.sonora.music.domain.model.StreamInfo
 import com.sonora.music.domain.repository.MusicRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,8 +34,66 @@ class MusicRepositoryImpl @Inject constructor(
     private val sessionStore: com.sonora.music.data.local.SecureSessionStore,
 ) : MusicRepository {
 
+    private data class CachedReleaseRadar(
+        val key: String,
+        val albums: List<SearchItem.AlbumItem>,
+        val expiresAtMs: Long,
+    )
+
+    @Volatile
+    private var releaseRadarCache: CachedReleaseRadar? = null
+
     override suspend fun getHomeSections(): Result<List<HomeSection>> = runCatching {
         innerTubeClient.getHomeSections()
+    }
+
+    override suspend fun getMusicCharts(countryCode: String): Result<List<Song>> = runCatching {
+        innerTubeClient.getMusicCharts(countryCode)
+    }
+
+    override suspend fun getReleaseRadar(artistNames: List<String>): Result<List<SearchItem.AlbumItem>> = runCatching {
+        val targets = artistNames
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(3)
+        if (targets.isEmpty()) return@runCatching emptyList()
+
+        val cacheKey = targets.joinToString("|")
+        val now = System.currentTimeMillis()
+        releaseRadarCache?.let { cached ->
+            if (cached.key == cacheKey && cached.expiresAtMs > now && cached.albums.isNotEmpty()) {
+                return@runCatching cached.albums
+            }
+        }
+
+        supervisorScope {
+            val perArtistAlbums = targets.map { artistName ->
+                async {
+                    withTimeoutOrNull(4_500L) {
+                        getArtistDetail(artistName).getOrNull()?.albums
+                            ?.sortedByDescending { it.year?.toIntOrNull() ?: 0 }
+                            ?.take(3)
+                            .orEmpty()
+                    }.orEmpty()
+                }
+            }.awaitAll()
+
+            val result = perArtistAlbums
+                .flatten()
+                .distinctBy { it.browseId }
+                .sortedByDescending { it.year?.toIntOrNull() ?: 0 }
+                .take(9)
+
+            if (result.isNotEmpty()) {
+                releaseRadarCache = CachedReleaseRadar(
+                    key = cacheKey,
+                    albums = result,
+                    expiresAtMs = now + 30L * 60L * 1000L,
+                )
+            }
+            result
+        }
     }
 
     override suspend fun getBrowseDetail(browseId: String): Result<BrowseDetail> = runCatching {

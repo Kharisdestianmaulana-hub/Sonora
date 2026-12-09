@@ -7,16 +7,20 @@ import com.sonora.music.data.local.SecureSessionStore
 import com.sonora.music.data.remote.innertube.InnerTubeClient
 import com.sonora.music.domain.model.HomeSection
 import com.sonora.music.domain.model.Playlist
+import com.sonora.music.domain.model.SearchItem
 import com.sonora.music.domain.model.Song
 import com.sonora.music.domain.repository.MusicRepository
 import com.sonora.music.player.PlayerConnection
 import com.sonora.music.ui.screens.analytics.WrappedSeasonHelper
 import com.sonora.music.ui.screens.analytics.WrappedSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -30,9 +34,19 @@ data class HomeFavoriteArtist(
     val playCount: Int,
 )
 
+enum class MusicChartRegion(val code: String, val label: String) {
+    INDONESIA("ID", "Indonesia"),
+    GLOBAL("GLOBAL", "Global"),
+}
+
 data class HomeUiState(
     val isLoading: Boolean = true,
     val sections: List<HomeSection> = emptyList(),
+    val releaseRadar: List<SearchItem.AlbumItem> = emptyList(),
+    val isLoadingReleaseRadar: Boolean = false,
+    val chartRegion: MusicChartRegion = MusicChartRegion.INDONESIA,
+    val chartSongs: List<Song> = emptyList(),
+    val isLoadingCharts: Boolean = false,
     val errorMessage: String? = null,
     val isYouTubeConnected: Boolean = false,
     val accountName: String? = null,
@@ -107,6 +121,11 @@ class HomeViewModel @Inject constructor(
 
     val playbackState = playerConnection.state
 
+    val currentVideoId: StateFlow<String?> = playerConnection.state
+        .map { it.currentSong?.videoId }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     init {
         loadHome()
     }
@@ -175,6 +194,16 @@ class HomeViewModel @Inject constructor(
                 repository.getHomeSections()
                     .onSuccess { sections ->
                         _uiState.update { it.copy(isLoading = false, sections = sections) }
+                        val topIds = sections
+                            .flatMap { it.items }
+                            .filterIsInstance<SearchItem.SongItem>()
+                            .map { it.song.videoId }
+                            .ifEmpty { recentlyPlayed.value.map { it.videoId } }
+                            .take(3)
+                        launch {
+                            delay(800L)
+                            playerConnection.prewarmVisibleTracks(topIds)
+                        }
                     }
                     .onFailure { error ->
                         _uiState.update {
@@ -187,6 +216,64 @@ class HomeViewModel @Inject constructor(
             } finally {
                 _uiState.update { it.copy(isLoading = false) }
             }
+            // Staggered loading: charts & release radar menyusul setelah Beranda utama tampil
+            if (_uiState.value.chartSongs.isEmpty()) {
+                delay(200L)
+                loadCharts(_uiState.value.chartRegion)
+            }
+            if (_uiState.value.releaseRadar.isEmpty()) {
+                delay(250L)
+                loadReleaseRadar()
+            }
+        }
+    }
+
+    fun selectChartRegion(region: MusicChartRegion) {
+        if (_uiState.value.chartRegion == region && _uiState.value.chartSongs.isNotEmpty()) return
+        loadCharts(region)
+    }
+
+    private fun loadCharts(region: MusicChartRegion) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(chartRegion = region, isLoadingCharts = true) }
+            repository.getMusicCharts(region.code)
+                .onSuccess { songs ->
+                    _uiState.update { it.copy(chartSongs = songs, isLoadingCharts = false) }
+                    if (_uiState.value.sections.isEmpty() && songs.isNotEmpty()) {
+                        playerConnection.prewarmVisibleTracks(songs.take(3).map { it.videoId })
+                    }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isLoadingCharts = false) }
+                }
+        }
+    }
+
+    private fun loadReleaseRadar() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingReleaseRadar = true) }
+            val topArtists = runCatching {
+                repository.observeListeningEvents().first()
+                    .groupBy { it.artist.trim() }
+                    .filterKeys { it.isNotBlank() }
+                    .entries
+                    .sortedByDescending { it.value.size }
+                    .take(3)
+                    .map { it.key }
+            }.getOrDefault(emptyList())
+
+            if (topArtists.isEmpty()) {
+                _uiState.update { it.copy(isLoadingReleaseRadar = false) }
+                return@launch
+            }
+
+            repository.getReleaseRadar(topArtists)
+                .onSuccess { albums ->
+                    _uiState.update { it.copy(releaseRadar = albums, isLoadingReleaseRadar = false) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(isLoadingReleaseRadar = false) }
+                }
         }
     }
 

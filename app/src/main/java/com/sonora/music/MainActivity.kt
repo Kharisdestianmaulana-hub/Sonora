@@ -84,14 +84,18 @@ import com.sonora.music.data.local.SettingsDataStore
 import com.sonora.music.data.local.ThemeMode
 import com.sonora.music.data.local.UserSettings
 import com.sonora.music.data.local.dao.SonoraDao
+import com.sonora.music.data.remote.share.ShareLinkResolver
+import com.sonora.music.data.remote.share.SharedLinkAction
 import com.sonora.music.player.PlayerConnection
 import com.sonora.music.player.SonoraPlaybackService
+import com.sonora.music.worker.UpdateCheckWorker
 import com.sonora.music.ui.components.FloatingMiniPlayer
 import com.sonora.music.ui.components.LocalDownloadProgress
 import com.sonora.music.ui.components.LocalDownloadedSongIds
 import com.sonora.music.ui.components.LocalIsAudioPlaying
 import com.sonora.music.ui.components.LocalSongPrefetcher
 import com.sonora.music.ui.components.expressivePressScale
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.sonora.music.ui.screens.analytics.AnalyticsScreen
 import com.sonora.music.ui.screens.analytics.AnalyticsViewModel
@@ -135,21 +139,40 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var sonoraDao: SonoraDao
 
+    @Inject
+    lateinit var shareLinkResolver: ShareLinkResolver
+
     private var openNowPlayingSignal by mutableIntStateOf(0)
+    private var openUpdateSignal by mutableIntStateOf(0)
+    private var pendingSharedText by mutableStateOf<String?>(null)
+    private var sharedTextSignal by mutableIntStateOf(0)
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(SonoraPlaybackService.EXTRA_OPEN_NOW_PLAYING, false)) {
+            openNowPlayingSignal++
+        }
+        if (intent.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_DIALOG, false)) {
+            openUpdateSignal++
+        }
+        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+            if (shared != null) {
+                pendingSharedText = shared
+                sharedTextSignal++
+            }
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(SonoraPlaybackService.EXTRA_OPEN_NOW_PLAYING, false)) {
-            openNowPlayingSignal++
-        }
+        handleIncomingIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent?.getBooleanExtra(SonoraPlaybackService.EXTRA_OPEN_NOW_PLAYING, false) == true) {
-            openNowPlayingSignal++
-        }
+        handleIncomingIntent(intent)
         enableEdgeToEdge()
         setContent {
             val loadedSettings by settingsDataStore.settingsFlow.collectAsStateWithLifecycle(
@@ -159,7 +182,9 @@ class MainActivity : ComponentActivity() {
                 sonoraDao.observeDownloadedSongs().map { list -> list.mapTo(HashSet()) { it.videoId } }
             }.collectAsStateWithLifecycle(initialValue = emptySet())
             val downloadProgress by offlineDownloadManager.downloadProgress.collectAsStateWithLifecycle()
-            val playbackState by playerConnection.state.collectAsStateWithLifecycle()
+            val isAudioPlaying by remember {
+                playerConnection.state.map { it.isPlaying }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = false)
             val settings = loadedSettings ?: UserSettings()
             val isDark = when (settings.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -176,17 +201,29 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalDownloadedSongIds provides downloadedIds,
                     LocalDownloadProgress provides downloadProgress,
-                    LocalIsAudioPlaying provides playbackState.isPlaying,
+                    LocalIsAudioPlaying provides isAudioPlaying,
                     LocalSongPrefetcher provides playerConnection::prefetchAudio,
                 ) {
+                    val isFreshOnboarding = loadedSettings != null && !settings.hasCompletedOnboarding
+                    val isUpdateOnboarding = loadedSettings != null &&
+                        settings.hasCompletedOnboarding &&
+                        settings.lastSeenVersionCode < BuildConfig.VERSION_CODE
+
                     SonoraAppShell(
                         playerConnection = playerConnection,
+                        shareLinkResolver = shareLinkResolver,
                         analyticsEnabled = settings.analyticsEnabled,
-                        showOnboarding = loadedSettings != null && !settings.hasCompletedOnboarding,
+                        showOnboarding = isFreshOnboarding || isUpdateOnboarding,
+                        isUpdateOnboarding = isUpdateOnboarding,
                         openNowPlayingSignal = openNowPlayingSignal,
+                        openUpdateSignal = openUpdateSignal,
+                        sharedText = pendingSharedText,
+                        sharedTextSignal = sharedTextSignal,
+                        onConsumeSharedText = { pendingSharedText = null },
                         onCompleteOnboarding = {
                             scope.launch {
                                 settingsDataStore.setOnboardingCompleted(true)
+                                settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
                             }
                         },
                     )
@@ -212,9 +249,15 @@ private sealed interface DetailRoute {
 @Composable
 private fun SonoraAppShell(
     playerConnection: PlayerConnection,
+    shareLinkResolver: ShareLinkResolver,
     analyticsEnabled: Boolean,
     showOnboarding: Boolean,
+    isUpdateOnboarding: Boolean,
     openNowPlayingSignal: Int,
+    openUpdateSignal: Int,
+    sharedText: String?,
+    sharedTextSignal: Int,
+    onConsumeSharedText: () -> Unit,
     onCompleteOnboarding: () -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(TopLevelTab.HOME) }
@@ -230,9 +273,14 @@ private fun SonoraAppShell(
     var showYouTubeLogin by remember { mutableStateOf(false) }
     var detailStack by remember { mutableStateOf<List<DetailRoute>>(emptyList()) }
     var showNowPlaying by remember { mutableStateOf(false) }
-    val playbackState by playerConnection.state.collectAsStateWithLifecycle()
+    val hasCurrentSong by remember {
+        playerConnection.state.map { it.currentSong != null }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val playbackError by remember {
+        playerConnection.state.map { it.playbackError }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(openNowPlayingSignal) {
-        if (openNowPlayingSignal > 0 && playbackState.currentSong != null) {
+        if (openNowPlayingSignal > 0 && hasCurrentSong) {
             showNowPlaying = true
         }
     }
@@ -244,8 +292,42 @@ private fun SonoraAppShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(playbackState.playbackError) {
-        val error = playbackState.playbackError
+    LaunchedEffect(openUpdateSignal) {
+        if (openUpdateSignal > 0) {
+            showSettings = true
+        }
+    }
+
+    LaunchedEffect(sharedTextSignal) {
+        val text = sharedText
+        if (sharedTextSignal > 0 && !text.isNullOrBlank()) {
+            onConsumeSharedText()
+            when (val action = shareLinkResolver.resolve(text)) {
+                is SharedLinkAction.PlaySong -> {
+                    playerConnection.playQueue(
+                        songs = listOf(action.song),
+                        startIndex = 0,
+                        sourceLabel = "Share to Sonora",
+                    )
+                    showNowPlaying = true
+                }
+                is SharedLinkAction.OpenBrowse -> {
+                    detailStack = detailStack + DetailRoute.Browse(action.browseId)
+                }
+                is SharedLinkAction.ImportedPlaylist -> {
+                    libraryInitialFilter = LibraryFilter.PLAYLISTS
+                    selectedTab = TopLevelTab.LIBRARY
+                    snackbarHostState.showSnackbar("Berhasil impor '${action.title}' (${action.songCount} lagu)")
+                }
+                is SharedLinkAction.Error -> {
+                    snackbarHostState.showSnackbar(action.message)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(playbackError) {
+        val error = playbackError
         if (error != null) {
             snackbarHostState.showSnackbar("Pemutaran gagal: $error")
             playerConnection.clearError()
@@ -285,6 +367,7 @@ private fun SonoraAppShell(
             OnboardingScreen(
                 onOpenYouTubeLogin = { showYouTubeLogin = true },
                 onComplete = onCompleteOnboarding,
+                isUpdateFlow = isUpdateOnboarding,
             )
         } else if (showWrappedStory) {
             WrappedScreen(
@@ -339,7 +422,6 @@ private fun SonoraAppShell(
         } else {
             val density = LocalDensity.current
             val isImeVisible = WindowInsets.ime.getBottom(density) > WindowInsets.navigationBars.getBottom(density)
-            val currentSong = playbackState.currentSong
             Scaffold(
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = {
@@ -347,7 +429,7 @@ private fun SonoraAppShell(
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .navigationBarsPadding()
-                            .padding(bottom = if (currentSong != null) 164.dp else 92.dp),
+                            .padding(bottom = if (hasCurrentSong) 164.dp else 92.dp),
                     )
                 },
             ) { _ ->
@@ -355,7 +437,7 @@ private fun SonoraAppShell(
                     when (val topDetail = detailStack.lastOrNull()) {
                         is DetailRoute.Browse -> BrowseDetailScreen(
                             browseId = topDetail.id,
-                            hasMiniPlayer = currentSong != null,
+                            hasMiniPlayer = hasCurrentSong,
                             onBack = { detailStack = detailStack.dropLast(1) },
                             onOpenArtist = { target ->
                                 detailStack = detailStack + DetailRoute.Artist(target)
@@ -364,7 +446,7 @@ private fun SonoraAppShell(
 
                         is DetailRoute.Artist -> ArtistDetailScreen(
                             browseIdOrName = topDetail.target,
-                            hasMiniPlayer = currentSong != null,
+                            hasMiniPlayer = hasCurrentSong,
                             onBack = { detailStack = detailStack.dropLast(1) },
                             onOpenAlbum = { albumBrowseId ->
                                 detailStack = detailStack + DetailRoute.Browse(albumBrowseId)
@@ -376,7 +458,7 @@ private fun SonoraAppShell(
 
                         null -> when (selectedTab) {
                             TopLevelTab.HOME -> HomeScreen(
-                                hasMiniPlayer = currentSong != null,
+                                hasMiniPlayer = hasCurrentSong,
                                 onOpenSettings = { showSettings = true },
                                 onOpenYouTubeLogin = { showYouTubeLogin = true },
                                 onOpenBrowseDetail = { id ->
@@ -419,7 +501,7 @@ private fun SonoraAppShell(
                             )
 
                             TopLevelTab.SEARCH -> SearchScreen(
-                                hasMiniPlayer = currentSong != null,
+                                hasMiniPlayer = hasCurrentSong,
                                 onOpenBrowseDetail = { id ->
                                     detailStack = detailStack + DetailRoute.Browse(id)
                                 },
@@ -430,7 +512,7 @@ private fun SonoraAppShell(
                             )
 
                             TopLevelTab.LIBRARY -> LibraryScreen(
-                                hasMiniPlayer = currentSong != null,
+                                hasMiniPlayer = hasCurrentSong,
                                 onOpenSettings = { showSettings = true },
                                 onExploreMusic = { selectedTab = TopLevelTab.HOME },
                                 initialFilter = libraryInitialFilter,
@@ -466,8 +548,10 @@ private fun SonoraAppShell(
                             .fillMaxWidth()
                             .navigationBarsPadding(),
                     ) {
+                        val miniPlayerState by playerConnection.state.collectAsStateWithLifecycle()
+                        val miniSong = miniPlayerState.currentSong
                         AnimatedVisibility(
-                            visible = (currentSong != null || playbackState.isPreparingQueue) && !showNowPlaying && !isVibesDocked,
+                            visible = (miniSong != null || miniPlayerState.isPreparingQueue) && !showNowPlaying && !isVibesDocked,
                             enter = fadeIn(animationSpec = tween(durationMillis = 200)),
                             exit = fadeOut(animationSpec = tween(durationMillis = 150)),
                             modifier = Modifier
@@ -475,16 +559,16 @@ private fun SonoraAppShell(
                                 .padding(bottom = 4.dp),
                         ) {
                             FloatingMiniPlayer(
-                                song = currentSong,
-                                isPlaying = playbackState.isPlaying,
+                                song = miniSong,
+                                isPlaying = miniPlayerState.isPlaying,
                                 positionMsFlow = playerConnection.positionMs,
-                                durationMs = playbackState.durationMs,
+                                durationMs = miniPlayerState.durationMs,
                                 onTogglePlayPause = playerConnection::togglePlayPause,
                                 onSkipNext = playerConnection::skipNext,
                                 onSkipPrevious = playerConnection::skipPrevious,
                                 onDismiss = playerConnection::stopAndClear,
-                                onClick = { if (currentSong != null) showNowPlaying = true },
-                                isPreparing = playbackState.isPreparingQueue,
+                                onClick = { if (miniSong != null) showNowPlaying = true },
+                                isPreparing = miniPlayerState.isPreparingQueue,
                                 sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = this@AnimatedVisibility,
                             )
@@ -586,7 +670,7 @@ private fun SonoraAppShell(
         }
 
         AnimatedVisibility(
-            visible = showNowPlaying && playbackState.currentSong != null,
+            visible = showNowPlaying && hasCurrentSong,
             enter = fadeIn(animationSpec = tween(durationMillis = 240)) +
                 slideInVertically(
                     animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),

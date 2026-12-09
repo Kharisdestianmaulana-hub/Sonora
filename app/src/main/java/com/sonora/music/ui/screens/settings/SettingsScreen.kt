@@ -1,5 +1,7 @@
 package com.sonora.music.ui.screens.settings
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,10 +38,13 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -82,7 +88,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sonora.music.BuildConfig
 import com.sonora.music.R
 import com.sonora.music.data.local.LyricsStyle
+import com.sonora.music.data.local.PlaybackNetworkMode
 import com.sonora.music.data.local.ThemeMode
+import com.sonora.music.data.local.UpdateChannel
+import com.sonora.music.ui.components.AppUpdateDialog
 import com.sonora.music.ui.components.ExpressiveFlowerShape
 import com.sonora.music.ui.components.ExpressiveSectionHeader
 import com.sonora.music.ui.components.expressiveConnectedShape
@@ -103,6 +112,13 @@ fun SettingsScreen(
     val hasGoogleSession by viewModel.hasGoogleSession.collectAsStateWithLifecycle()
     val googleAccountName by viewModel.googleAccountName.collectAsStateWithLifecycle()
     val backupStatus by viewModel.backupStatus.collectAsStateWithLifecycle()
+    val isUnmeteredWifi by viewModel.isUnmeteredWifi.collectAsStateWithLifecycle()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val updateDownloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
+    val updateStatusMessage by viewModel.updateStatusMessage.collectAsStateWithLifecycle()
+    val pendingInstallIntent by viewModel.pendingInstallIntent.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val spacing = LocalSonoraSpacing.current
     val snackbarHostState = remember { SnackbarHostState() }
     var hexInput by remember(settings.seedColorArgb) {
@@ -129,8 +145,20 @@ fun SettingsScreen(
 
     LaunchedEffect(backupStatus) {
         val message = backupStatus ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
         viewModel.clearBackupStatus()
+        snackbarHostState.showSnackbar(message)
+    }
+
+    LaunchedEffect(updateStatusMessage) {
+        val message = updateStatusMessage ?: return@LaunchedEffect
+        viewModel.clearUpdateStatusMessage()
+        snackbarHostState.showSnackbar(message)
+    }
+
+    LaunchedEffect(pendingInstallIntent) {
+        val intent = pendingInstallIntent ?: return@LaunchedEffect
+        runCatching { context.startActivity(intent) }
+        viewModel.consumePendingInstallIntent()
     }
 
     if (showYouTubeLogin) {
@@ -467,7 +495,7 @@ fun SettingsScreen(
                         } else {
                             "Transisi halus otomatis antar lagu tanpa jeda"
                         },
-                        shape = expressiveSegmentedShape(0, 4),
+                        shape = expressiveSegmentedShape(0, 5),
                         trailing = {
                             SonoraExpressiveSwitch(
                                 checked = settings.crossfadeEnabled,
@@ -485,7 +513,7 @@ fun SettingsScreen(
                         } else {
                             "Atur 5-band EQ, bass boost, loudness & speed"
                         },
-                        shape = expressiveSegmentedShape(1, 4),
+                        shape = expressiveSegmentedShape(1, 5),
                         onClick = onOpenEqualizer,
                         trailing = {
                             Icon(
@@ -496,7 +524,7 @@ fun SettingsScreen(
                         },
                     )
                     Surface(
-                        shape = expressiveSegmentedShape(2, 4),
+                        shape = expressiveSegmentedShape(2, 5),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -559,7 +587,7 @@ fun SettingsScreen(
                         }
                     }
                     Surface(
-                        shape = expressiveSegmentedShape(3, 4),
+                        shape = expressiveSegmentedShape(3, 5),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -633,6 +661,98 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                    Surface(
+                        shape = expressiveSegmentedShape(4, 5),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            val networkLabel = if (isUnmeteredWifi) {
+                                "Wi-Fi aktif • Pre-buffer 256 KB instan menyala"
+                            } else {
+                                "Data seluler • Disarankan pakai Wi-Fi untuk putar tanpa tunggu"
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Filled.Speed,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Mode Pemutaran & Jaringan",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                    Text(
+                                        text = networkLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            val modes = listOf(
+                                PlaybackNetworkMode.AUTO_WIFI to "Otomatis",
+                                PlaybackNetworkMode.ALWAYS_INSTANT to "Instan",
+                                PlaybackNetworkMode.DATA_SAVER to "Hemat",
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                modes.forEachIndexed { idx, (mode, label) ->
+                                    val selected = settings.playbackNetworkMode == mode
+                                    Surface(
+                                        shape = expressiveConnectedShape(idx, modes.size),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(expressiveConnectedShape(idx, modes.size))
+                                            .clickable { viewModel.setPlaybackNetworkMode(mode) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val modeHint = when (settings.playbackNetworkMode) {
+                                PlaybackNetworkMode.AUTO_WIFI ->
+                                    "Otomatis: Pre-buffer lagu di Wi-Fi agar instan, hemat kuota otomatis saat pakai seluler."
+                                PlaybackNetworkMode.ALWAYS_INSTANT ->
+                                    "Selalu Instan: Tetap siapkan 256 KB awal lagu di semua jaringan (lebih boros kuota)."
+                                PlaybackNetworkMode.DATA_SAVER ->
+                                    "Hemat Kuota: Tanpa pre-buffer latar & pilih kualitas audio ringan di semua jaringan."
+                            }
+                            Text(
+                                text = modeHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -832,6 +952,96 @@ fun SettingsScreen(
                 }
             }
 
+            // 4.5 Pembaruan Aplikasi
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    ExpressiveSectionHeader(
+                        title = "Pembaruan Aplikasi",
+                        badge = "v${BuildConfig.VERSION_NAME}",
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.NewReleases,
+                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = "Cek Pembaruan Otomatis",
+                        subtitle = if (settings.autoUpdateCheckEnabled) {
+                            "Aktif • Cek otomatis di latar belakang tiap 6 jam & kirim notifikasi"
+                        } else {
+                            "Mati secara default • Aktifkan untuk notifikasi rilis baru"
+                        },
+                        shape = expressiveSegmentedShape(0, 3),
+                        trailing = {
+                            SonoraExpressiveSwitch(
+                                checked = settings.autoUpdateCheckEnabled,
+                                onCheckedChange = viewModel::setAutoUpdateCheckEnabled,
+                            )
+                        },
+                    )
+                    Surface(
+                        shape = expressiveSegmentedShape(1, 3),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Saluran Pembaruan",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                UpdateChannel.entries.forEachIndexed { idx, channel ->
+                                    val selected = settings.updateChannel == channel
+                                    Surface(
+                                        shape = expressiveConnectedShape(idx, UpdateChannel.entries.size),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(expressiveConnectedShape(idx, UpdateChannel.entries.size))
+                                            .clickable { viewModel.setUpdateChannel(channel) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = channel.label,
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SettingsSegmentedRow(
+                        icon = Icons.Filled.SystemUpdate,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = if (isCheckingUpdate) "Memeriksa Pembaruan..." else "Cek Pembaruan Sekarang",
+                        subtitle = "Unduh & pasang APK rilis terbaru langsung dari GitHub",
+                        shape = expressiveSegmentedShape(2, 3),
+                        onClick = viewModel::checkForUpdatesManual,
+                    )
+                }
+            }
+
             // 5. About Hero Card (opens AboutScreen)
             item {
                 Surface(
@@ -919,6 +1129,21 @@ fun SettingsScreen(
                     Text("Tutup")
                 }
             },
+        )
+    }
+
+    availableUpdate?.let { release ->
+        AppUpdateDialog(
+            release = release,
+            downloadState = updateDownloadState,
+            onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+            onInstallDownloaded = viewModel::installDownloadedApk,
+            onOpenReleasePage = { url ->
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            },
+            onDismiss = viewModel::dismissUpdateDialog,
         )
     }
 }

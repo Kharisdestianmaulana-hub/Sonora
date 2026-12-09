@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,6 +33,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -73,10 +76,18 @@ fun BrowseDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val batchMessage by viewModel.batchMessage.collectAsStateWithLifecycle()
     val spacing = LocalSonoraSpacing.current
     val context = LocalContext.current
     val listState = rememberLazyListState()
+    val snackbarHostState = remember { SnackbarHostState() }
     var optionsSong by remember { mutableStateOf<Song?>(null) }
+
+    LaunchedEffect(batchMessage) {
+        val msg = batchMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearBatchMessage()
+    }
 
     LaunchedEffect(browseId) {
         viewModel.load(browseId)
@@ -280,6 +291,25 @@ fun BrowseDetailScreen(
             actions = {
                 val detail = uiState.detail
                 if (detail != null) {
+                    if (detail.songs.isNotEmpty()) {
+                        IconButton(
+                            onClick = viewModel::downloadAll,
+                            modifier = if (isOverlayTopBar) {
+                                Modifier
+                                    .padding(end = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.35f))
+                            } else {
+                                Modifier
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DownloadForOffline,
+                                contentDescription = "Unduh Semua",
+                                tint = if (isOverlayTopBar) Color.White else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = {
                             val shareText = when {
@@ -313,6 +343,13 @@ fun BrowseDetailScreen(
                 containerColor = topBarContainerColor,
             ),
             modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (hasMiniPlayer) 180.dp else 108.dp),
         )
     }
 

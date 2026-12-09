@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -187,11 +188,11 @@ fun AboutScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             val highlights = listOf(
-                                "Sonora Wrapped Tahunan (1 Des – 15 Jan): 8 slide Material You Expressive dengan animasi, simpan gambar tiap slide ke Galeri, bagikan kartu berlogo Sonora, & simpan Top 100 playlist lokal.",
-                                "Analisis Genre Kesukaan: Klasifikasi genre hybrid (lokal + cache iTunes) di halaman Analitik & Wrapped.",
-                                "Beranda Lebih Personal: Section Paling Sering Diputar, Artis Favoritmu, Lagu Disukai, serta preload Video/MV sejak awal lagu diputar.",
-                                "Kontrol Full Player U Terbalik (∩): Tombol Play wavy squircle, Acak/Ulang menyatu, tombol Skip 5d/10d proporsional, & Crossfade otomatis antar lagu.",
-                                "Equalizer 5-Band & Bass Boost, Lirik Sinkron dengan offset timing, serta Widget Layar Utama Material You (4×1, 4×2, & 2×2).",
+                                "Putar Instan & Mode Jaringan Pintar: paralel client racing, OkHttpDataSource + buffer awal cepat, pre-buffer 256 KB otomatis di Wi-Fi, dan mode Otomatis / Instan / Hemat.",
+                                "Beranda Lebih Hidup: section Release Radar (Baru dari Artis Favoritmu) & Tangga Lagu Musik (Indonesia | Global) dengan peringkat lagu.",
+                                "Musik Lokal HP & Unduh Semua: pemindai audio MP3/M4A/FLAC di perangkat lengkap lirik LRCLIB & hapus file lokal, serta unduh satu playlist/album sekaligus.",
+                                "Share to Sonora & Kartu Lagu: buka link YouTube/Spotify langsung dari menu Share Android & bagikan Kartu Lagu estetik dari Full Player.",
+                                "Cek Pembaruan Otomatis & Onboarding Baru: notifikasi rilis Stabil/Beta di latar belakang, pasang APK langsung di aplikasi, serta Onboarding adaptif Fresh vs Update.",
                             )
                             highlights.forEach { item ->
                                 Row(
@@ -226,6 +227,16 @@ fun AboutScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            AboutLinkRow(
+                                icon = Icons.Filled.Language,
+                                title = "Situs Resmi Sonora",
+                                subtitle = "sonora.studiokharis.works",
+                                onClick = { openUrl("https://sonora.studiokharis.works") },
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
                             AboutLinkRow(
                                 icon = Icons.Filled.Person,
                                 title = "Studio Kharis",

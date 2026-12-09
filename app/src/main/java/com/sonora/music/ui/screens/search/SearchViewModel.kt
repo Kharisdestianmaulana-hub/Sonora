@@ -89,6 +89,11 @@ class SearchViewModel @Inject constructor(
                 repository.search(q, _uiState.value.activeFilter)
                     .onSuccess { items ->
                         _uiState.update { it.copy(isSearching = false, results = items) }
+                        val topIds = items
+                            .filterIsInstance<SearchItem.SongItem>()
+                            .take(3)
+                            .map { it.song.videoId }
+                        playerConnection.prewarmVisibleTracks(topIds)
                     }
                     .onFailure { error ->
                         _uiState.update {

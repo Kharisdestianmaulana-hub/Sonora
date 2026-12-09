@@ -1,6 +1,7 @@
 package com.sonora.music.data.remote.innertube
 
 import com.sonora.music.data.local.SecureSessionStore
+import com.sonora.music.data.local.StreamUrlDiskCache
 import com.sonora.music.domain.model.ArtistDetail
 import com.sonora.music.domain.model.ArtistRef
 import com.sonora.music.domain.model.BrowseDetail
@@ -23,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,6 +57,7 @@ class InnerTubeClient @Inject constructor(
     private val httpClient: HttpClient,
     private val sessionStore: SecureSessionStore,
     private val newPipeDownloader: SonoraNewPipeDownloader,
+    private val streamUrlDiskCache: StreamUrlDiskCache,
 ) {
     private val newPipeInitialized by lazy {
         NewPipe.init(newPipeDownloader)
@@ -70,9 +73,16 @@ class InnerTubeClient @Inject constructor(
     private val audioFormatsCache = ConcurrentHashMap<String, CachedFormats>()
     private val inFlightFormats = ConcurrentHashMap<String, Deferred<List<AudioFormatOption>>>()
     private val videoUrlCache = ConcurrentHashMap<String, CachedVideoUrl>()
+    private val chartSongsCache = ConcurrentHashMap<String, CachedChartSongs>()
+
+    private data class CachedChartSongs(
+        val songs: List<Song>,
+        val expiresAtMs: Long,
+    )
 
     companion object {
         private const val STREAM_CACHE_TTL_MS = 2L * 60L * 60L * 1000L
+        private const val CHARTS_CACHE_TTL_MS = 30L * 60L * 1000L
         private const val YTM_VIDEOS_FILTER_PARAMS = "EgWKAQIQAWoMEAMQBBAJEAoQBRAV"
     }
 
@@ -83,6 +93,48 @@ class InnerTubeClient @Inject constructor(
         }
         val response: JsonObject = postWebRemix("browse", body)
         InnerTubeParser.parseHomeSections(response)
+    }
+
+    suspend fun getMusicCharts(countryCode: String = "ID"): List<Song> {
+        val normalizedCountry = countryCode.uppercase().ifBlank { "ID" }
+        val now = System.currentTimeMillis()
+        chartSongsCache[normalizedCountry]?.let { cached ->
+            if (cached.expiresAtMs > now && cached.songs.isNotEmpty()) {
+                return cached.songs
+            }
+        }
+        val gl = if (normalizedCountry == "GLOBAL") "ZZ" else normalizedCountry
+        val chartSongs = runCatching {
+            withRetry {
+                val body = buildJsonObject {
+                    put("context", InnerTubeConfig.webRemixContext(gl = gl))
+                    put("browseId", "FEmusic_charts")
+                }
+                val response: JsonObject = postWebRemix("browse", body)
+                InnerTubeParser.parseChartSongs(response)
+            }
+        }.getOrDefault(emptyList())
+
+        val resolved = chartSongs.ifEmpty {
+            val fallbackQuery = if (normalizedCountry == "ID") {
+                "top lagu indonesia terpopuler"
+            } else {
+                "top 50 global songs hits"
+            }
+            search(fallbackQuery, com.sonora.music.domain.model.SearchFilter.SONGS.innerTubeParams)
+                .filterIsInstance<SearchItem.SongItem>()
+                .map { it.song }
+                .distinctBy { it.videoId }
+                .take(20)
+        }
+
+        if (resolved.isNotEmpty()) {
+            chartSongsCache[normalizedCountry] = CachedChartSongs(
+                songs = resolved,
+                expiresAtMs = now + CHARTS_CACHE_TTL_MS,
+            )
+        }
+        return resolved
     }
 
     suspend fun getBrowseDetail(browseId: String): BrowseDetail = withRetry {
@@ -165,9 +217,16 @@ class InnerTubeClient @Inject constructor(
         }.getOrNull()
     }
 
-    suspend fun resolveAudioStream(videoId: String): StreamInfo = withContext(Dispatchers.IO) {
+    suspend fun resolveAudioStream(
+        videoId: String,
+        preferDataSaver: Boolean = false,
+    ): StreamInfo = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         streamCache[videoId]?.takeIf { it.expiresAtMs > now }?.let { return@withContext it.info }
+        streamUrlDiskCache.get(videoId, now)?.let { diskInfo ->
+            streamCache[videoId] = CachedStream(info = diskInfo, expiresAtMs = now + STREAM_CACHE_TTL_MS)
+            return@withContext diskInfo
+        }
 
         inFlightStreams[videoId]?.let { existing ->
             return@withContext existing.await()
@@ -175,7 +234,7 @@ class InnerTubeClient @Inject constructor(
 
         coroutineScope {
             val deferred = async {
-                resolveAudioStreamFastViaPlayer(videoId)?.let { fastInfo ->
+                resolveAudioStreamRacing(videoId, preferDataSaver)?.let { fastInfo ->
                     return@async fastInfo
                 }
                 withTimeout(18_000L) {
@@ -183,13 +242,8 @@ class InnerTubeClient @Inject constructor(
                         check(newPipeInitialized)
                         val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
                         extractor.fetchPage()
-                        val bestAudio = extractor.audioStreams
-                            .filter { !it.content.isNullOrBlank() }
-                            .maxWithOrNull(
-                                compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
-                                    it.format?.mimeType?.contains("opus", ignoreCase = true) == true
-                                }.thenBy { it.averageBitrate },
-                            ) ?: error("Tidak ada stream audio untuk videoId=$videoId")
+                        val bestAudio = pickBestNewPipeAudio(extractor.audioStreams, preferDataSaver)
+                            ?: error("Tidak ada stream audio untuk videoId=$videoId")
 
                         val resolvedUrl = bestAudio.content
                         val mime = bestAudio.format?.mimeType ?: "audio/mp4"
@@ -201,16 +255,15 @@ class InnerTubeClient @Inject constructor(
                                 expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
                             )
                         }
+                        val expiresAt = System.currentTimeMillis() + STREAM_CACHE_TTL_MS
                         StreamInfo(
                             videoId = videoId,
                             url = resolvedUrl,
                             mimeType = mime,
                             bitrate = bestAudio.averageBitrate * 1000,
                         ).also { info ->
-                            streamCache[videoId] = CachedStream(
-                                info = info,
-                                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS,
-                            )
+                            streamCache[videoId] = CachedStream(info = info, expiresAtMs = expiresAt)
+                            streamUrlDiskCache.put(info, expiresAt)
                         }
                     }
                 }
@@ -228,20 +281,89 @@ class InnerTubeClient @Inject constructor(
         }
     }
 
-    private suspend fun resolveAudioStreamFastViaPlayer(videoId: String): StreamInfo? {
+    private fun pickBestNewPipeAudio(
+        streams: List<org.schabi.newpipe.extractor.stream.AudioStream>,
+        preferDataSaver: Boolean,
+    ): org.schabi.newpipe.extractor.stream.AudioStream? {
+        val valid = streams.filter { !it.content.isNullOrBlank() }
+        if (valid.isEmpty()) return null
+        if (preferDataSaver) {
+            valid.filter { it.averageBitrate in 32..80 }.maxByOrNull { it.averageBitrate }?.let { return it }
+            return valid.minByOrNull { it.averageBitrate }
+        }
+        return valid.maxWithOrNull(
+            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+                it.format?.mimeType?.contains("opus", ignoreCase = true) == true
+            }.thenBy { it.averageBitrate },
+        )
+    }
+
+    /**
+     * Races IOS and ANDROID_VR InnerTube player requests in parallel;
+     * the first client returning a playable direct URL wins immediately.
+     */
+    private suspend fun resolveAudioStreamRacing(
+        videoId: String,
+        preferDataSaver: Boolean,
+    ): StreamInfo? = coroutineScope {
+        val iosDeferred = async {
+            resolveAudioStreamFastViaClient(
+                videoId = videoId,
+                clientName = "IOS",
+                contextObj = InnerTubeConfig.iosContext(),
+                userAgent = InnerTubeConfig.IOS_USER_AGENT,
+                clientId = InnerTubeConfig.IOS_CLIENT_ID,
+                clientVersion = InnerTubeConfig.IOS_CLIENT_VERSION,
+                preferDataSaver = preferDataSaver,
+            )
+        }
+        val vrDeferred = async {
+            resolveAudioStreamFastViaClient(
+                videoId = videoId,
+                clientName = "ANDROID_VR",
+                contextObj = InnerTubeConfig.androidVrContext(),
+                userAgent = InnerTubeConfig.ANDROID_VR_USER_AGENT,
+                clientId = InnerTubeConfig.ANDROID_VR_CLIENT_ID,
+                clientVersion = InnerTubeConfig.ANDROID_VR_CLIENT_VERSION,
+                preferDataSaver = preferDataSaver,
+            )
+        }
+
+        val winner = select<StreamInfo?> {
+            iosDeferred.onAwait { res ->
+                res ?: vrDeferred.await()
+            }
+            vrDeferred.onAwait { res ->
+                res ?: iosDeferred.await()
+            }
+        }
+        if (iosDeferred.isActive) iosDeferred.cancel()
+        if (vrDeferred.isActive) vrDeferred.cancel()
+        winner
+    }
+
+    private suspend fun resolveAudioStreamFastViaClient(
+        videoId: String,
+        clientName: String,
+        contextObj: JsonObject,
+        userAgent: String,
+        clientId: String,
+        clientVersion: String,
+        preferDataSaver: Boolean,
+    ): StreamInfo? {
         return runCatching {
-            withTimeoutOrNull(4_000L) {
+            withTimeoutOrNull(3_000L) {
                 val body = buildJsonObject {
-                    put("context", InnerTubeConfig.androidVrContext())
+                    put("context", contextObj)
                     put("videoId", videoId)
                     put("contentCheckOk", true)
                     put("racyCheckOk", true)
                 }
                 val root: JsonObject = httpClient.post(InnerTubeConfig.YOUTUBE_PLAYER_URL) {
                     contentType(ContentType.Application.Json)
-                    header("User-Agent", InnerTubeConfig.ANDROID_VR_USER_AGENT)
-                    header("X-YouTube-Client-Name", InnerTubeConfig.ANDROID_VR_CLIENT_ID)
-                    header("X-YouTube-Client-Version", InnerTubeConfig.ANDROID_VR_CLIENT_VERSION)
+                    header("User-Agent", userAgent)
+                    header("X-YouTube-Client-Name", clientId)
+                    header("X-YouTube-Client-Version", clientVersion)
                     setBody(body)
                 }.body()
 
@@ -281,24 +403,30 @@ class InnerTubeClient @Inject constructor(
 
                 if (audioOptions.isEmpty()) return@withTimeoutOrNull null
 
-                val best = audioOptions.maxWithOrNull(
-                    compareBy<AudioFormatOption> { it.extension == "webm" }
-                        .thenBy { it.bitrateKbps },
-                ) ?: return@withTimeoutOrNull null
+                val chosen = if (preferDataSaver) {
+                    audioOptions.filter { it.bitrateKbps in 32..80 }.maxByOrNull { it.bitrateKbps }
+                        ?: audioOptions.minByOrNull { it.bitrateKbps }
+                } else {
+                    audioOptions.maxWithOrNull(
+                        compareBy<AudioFormatOption> { it.extension == "webm" }
+                            .thenBy { it.bitrateKbps },
+                    )
+                } ?: return@withTimeoutOrNull null
 
                 val expiresAt = System.currentTimeMillis() + STREAM_CACHE_TTL_MS
                 audioFormatsCache[videoId] = CachedFormats(
                     formats = audioOptions,
                     expiresAtMs = expiresAt,
                 )
-                SonoraLogger.log("InnerTubeFast", "Resolved $videoId (${best.bitrateKbps} kbps, ${best.mimeType})")
+                SonoraLogger.log("InnerTubeFast/$clientName", "Resolved $videoId (${chosen.bitrateKbps} kbps, ${chosen.mimeType})")
                 StreamInfo(
                     videoId = videoId,
-                    url = best.url,
-                    mimeType = best.mimeType,
-                    bitrate = best.bitrateKbps * 1000,
+                    url = chosen.url,
+                    mimeType = chosen.mimeType,
+                    bitrate = chosen.bitrateKbps * 1000,
                 ).also { info ->
                     streamCache[videoId] = CachedStream(info = info, expiresAtMs = expiresAt)
+                    streamUrlDiskCache.put(info, expiresAt)
                 }
             }
         }.getOrNull()

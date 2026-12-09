@@ -29,6 +29,17 @@ enum class LyricsStyle {
     APPLE_MUSIC,
 }
 
+enum class PlaybackNetworkMode {
+    AUTO_WIFI,
+    ALWAYS_INSTANT,
+    DATA_SAVER,
+}
+
+enum class UpdateChannel(val label: String) {
+    STABLE("Stabil"),
+    BETA("Beta"),
+}
+
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val amoledBlack: Boolean = false,
@@ -37,6 +48,7 @@ data class UserSettings(
     val seedColorArgb: Long = 0xFF5C7699L,
     val maxCacheSizeMb: Int = 500,
     val hasCompletedOnboarding: Boolean = false,
+    val lastSeenVersionCode: Int = 0,
     val lyricsStyle: LyricsStyle = LyricsStyle.CLASSIC,
     val analyticsEnabled: Boolean = false,
     val crossfadeEnabled: Boolean = false,
@@ -50,6 +62,10 @@ data class UserSettings(
     val playbackPitch: Float = 1.0f,
     val skipIntervalSec: Int = 10,
     val lyricsOffsetMs: Long = 0L,
+    val playbackNetworkMode: PlaybackNetworkMode = PlaybackNetworkMode.AUTO_WIFI,
+    val autoUpdateCheckEnabled: Boolean = false,
+    val updateChannel: UpdateChannel = UpdateChannel.STABLE,
+    val lastNotifiedUpdateTag: String? = null,
 )
 
 @Singleton
@@ -64,6 +80,7 @@ class SettingsDataStore @Inject constructor(
         val SEED_COLOR_ARGB = longPreferencesKey("seed_color_argb")
         val MAX_CACHE_SIZE_MB = intPreferencesKey("max_cache_size_mb")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
         val LYRICS_STYLE = stringPreferencesKey("lyrics_style")
         val ANALYTICS_ENABLED = booleanPreferencesKey("analytics_enabled")
         val CROSSFADE_ENABLED = booleanPreferencesKey("crossfade_enabled")
@@ -77,6 +94,10 @@ class SettingsDataStore @Inject constructor(
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
         val SKIP_INTERVAL_SEC = intPreferencesKey("skip_interval_sec")
         val LYRICS_OFFSET_MS = longPreferencesKey("lyrics_offset_ms")
+        val PLAYBACK_NETWORK_MODE = stringPreferencesKey("playback_network_mode")
+        val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
+        val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
+        val LAST_NOTIFIED_UPDATE_TAG = stringPreferencesKey("last_notified_update_tag")
     }
 
     val settingsFlow: Flow<UserSettings> = context.sonoraDataStore.data.map { prefs ->
@@ -84,6 +105,14 @@ class SettingsDataStore @Inject constructor(
         val themeMode = runCatching { ThemeMode.valueOf(modeName) }.getOrDefault(ThemeMode.SYSTEM)
         val lyricsName = prefs[Keys.LYRICS_STYLE] ?: LyricsStyle.CLASSIC.name
         val lyricsStyle = runCatching { LyricsStyle.valueOf(lyricsName) }.getOrDefault(LyricsStyle.CLASSIC)
+        val networkModeName = prefs[Keys.PLAYBACK_NETWORK_MODE] ?: PlaybackNetworkMode.AUTO_WIFI.name
+        val playbackNetworkMode = runCatching {
+            PlaybackNetworkMode.valueOf(networkModeName)
+        }.getOrDefault(PlaybackNetworkMode.AUTO_WIFI)
+        val channelName = prefs[Keys.UPDATE_CHANNEL] ?: UpdateChannel.STABLE.name
+        val updateChannel = runCatching {
+            UpdateChannel.valueOf(channelName)
+        }.getOrDefault(UpdateChannel.STABLE)
         val rawBands = prefs[Keys.EQUALIZER_BAND_LEVELS]
             ?.split(",")
             ?.mapNotNull { it.trim().toIntOrNull() }
@@ -98,6 +127,7 @@ class SettingsDataStore @Inject constructor(
             seedColorArgb = prefs[Keys.SEED_COLOR_ARGB] ?: 0xFF5C7699L,
             maxCacheSizeMb = prefs[Keys.MAX_CACHE_SIZE_MB] ?: 500,
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            lastSeenVersionCode = prefs[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
             lyricsStyle = lyricsStyle,
             analyticsEnabled = prefs[Keys.ANALYTICS_ENABLED] ?: false,
             crossfadeEnabled = prefs[Keys.CROSSFADE_ENABLED] ?: false,
@@ -111,6 +141,10 @@ class SettingsDataStore @Inject constructor(
             playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 1.5f),
             skipIntervalSec = if ((prefs[Keys.SKIP_INTERVAL_SEC] ?: 10) == 5) 5 else 10,
             lyricsOffsetMs = (prefs[Keys.LYRICS_OFFSET_MS] ?: 0L).coerceIn(-3_000L, 3_000L),
+            playbackNetworkMode = playbackNetworkMode,
+            autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: false,
+            updateChannel = updateChannel,
+            lastNotifiedUpdateTag = prefs[Keys.LAST_NOTIFIED_UPDATE_TAG],
         )
     }
 
@@ -198,6 +232,26 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setLyricsOffsetMs(offsetMs: Long) {
         context.sonoraDataStore.edit { it[Keys.LYRICS_OFFSET_MS] = offsetMs.coerceIn(-3_000L, 3_000L) }
+    }
+
+    suspend fun setPlaybackNetworkMode(mode: PlaybackNetworkMode) {
+        context.sonoraDataStore.edit { it[Keys.PLAYBACK_NETWORK_MODE] = mode.name }
+    }
+
+    suspend fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        context.sonoraDataStore.edit { it[Keys.AUTO_UPDATE_CHECK_ENABLED] = enabled }
+    }
+
+    suspend fun setUpdateChannel(channel: UpdateChannel) {
+        context.sonoraDataStore.edit { it[Keys.UPDATE_CHANNEL] = channel.name }
+    }
+
+    suspend fun setLastNotifiedUpdateTag(tag: String) {
+        context.sonoraDataStore.edit { it[Keys.LAST_NOTIFIED_UPDATE_TAG] = tag }
+    }
+
+    suspend fun setLastSeenVersionCode(versionCode: Int) {
+        context.sonoraDataStore.edit { it[Keys.LAST_SEEN_VERSION_CODE] = versionCode }
     }
 
     suspend fun resetAudioEffects() {

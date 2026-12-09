@@ -1,7 +1,10 @@
 package com.sonora.music.ui.screens.library
 
+import android.content.IntentSender
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sonora.music.data.local.LocalAudioScanner
+import com.sonora.music.data.local.LocalDeleteResult
 import com.sonora.music.data.local.OfflineDownloadManager
 import com.sonora.music.data.remote.spotify.SpotifyImportClient
 import com.sonora.music.domain.model.Playlist
@@ -13,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -29,9 +33,15 @@ class LibraryViewModel @Inject constructor(
     private val playerConnection: PlayerConnection,
     private val spotifyImportClient: SpotifyImportClient,
     private val downloadManager: OfflineDownloadManager,
+    private val localAudioScanner: LocalAudioScanner,
 ) : ViewModel() {
 
     val likedSongs: StateFlow<List<Song>> = repository.observeLikedSongs()
+        .onEach { songs ->
+            if (songs.isNotEmpty()) {
+                playerConnection.prewarmVisibleTracks(songs.take(3).map { it.videoId })
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val downloadedSongs: StateFlow<List<Song>> = repository.observeDownloadedSongs()
@@ -44,6 +54,94 @@ class LibraryViewModel @Inject constructor(
 
     private val _importState = MutableStateFlow(SpotifyImportUiState())
     val importState: StateFlow<SpotifyImportUiState> = _importState.asStateFlow()
+
+    private val _localSongs = MutableStateFlow<List<Song>>(emptyList())
+    val localSongs: StateFlow<List<Song>> = _localSongs.asStateFlow()
+
+    private val _hasAudioPermission = MutableStateFlow(localAudioScanner.hasAudioPermission())
+    val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
+
+    private val _isScanningLocal = MutableStateFlow(false)
+    val isScanningLocal: StateFlow<Boolean> = _isScanningLocal.asStateFlow()
+
+    private val _pendingDeleteSender = MutableStateFlow<IntentSender?>(null)
+    val pendingDeleteSender: StateFlow<IntentSender?> = _pendingDeleteSender.asStateFlow()
+
+    private var pendingDeleteSong: Song? = null
+
+    init {
+        if (localAudioScanner.hasAudioPermission()) {
+            scanLocalMusic()
+        }
+    }
+
+    fun requiredAudioPermission(): String = localAudioScanner.requiredPermission()
+
+    fun refreshLocalPermissionAndScan() {
+        val granted = localAudioScanner.hasAudioPermission()
+        _hasAudioPermission.value = granted
+        if (granted) {
+            scanLocalMusic()
+        }
+    }
+
+    fun scanLocalMusic() {
+        _hasAudioPermission.value = localAudioScanner.hasAudioPermission()
+        if (!_hasAudioPermission.value) return
+        viewModelScope.launch {
+            _isScanningLocal.value = true
+            try {
+                _localSongs.value = localAudioScanner.scanLocalAudio()
+            } finally {
+                _isScanningLocal.value = false
+            }
+        }
+    }
+
+    fun deleteLocalSong(song: Song) {
+        viewModelScope.launch {
+            when (val result = localAudioScanner.deleteLocalAudio(song)) {
+                is LocalDeleteResult.Deleted -> {
+                    _localSongs.update { list -> list.filterNot { it.videoId == song.videoId } }
+                    _importState.update { it.copy(message = "File '${song.title}' dihapus dari HP") }
+                }
+                is LocalDeleteResult.NeedsConfirmation -> {
+                    pendingDeleteSong = song
+                    _pendingDeleteSender.value = result.intentSender
+                }
+                is LocalDeleteResult.Failed -> {
+                    _importState.update { it.copy(message = result.message) }
+                }
+            }
+        }
+    }
+
+    fun onLocalDeleteConfirmed(confirmed: Boolean) {
+        _pendingDeleteSender.value = null
+        val song = pendingDeleteSong
+        pendingDeleteSong = null
+        if (!confirmed || song == null) return
+
+        viewModelScope.launch {
+            localAudioScanner.removeDeletedLocalSongFromDb(song.videoId)
+            _localSongs.update { list -> list.filterNot { it.videoId == song.videoId } }
+            _importState.update { it.copy(message = "File '${song.title}' dihapus dari HP") }
+        }
+    }
+
+    fun downloadAll(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val queued = downloadManager.downloadAll(songs)
+        _importState.update {
+            it.copy(
+                message = if (queued > 0) {
+                    "Mengantrekan $queued lagu untuk diunduh luring"
+                } else {
+                    "Semua lagu sudah tersimpan atau sedang diunduh"
+                },
+            )
+        }
+    }
 
     fun playSong(song: Song, queue: List<Song>, sourceLabel: String) {
         val index = queue.indexOfFirst { it.videoId == song.videoId }.coerceAtLeast(0)

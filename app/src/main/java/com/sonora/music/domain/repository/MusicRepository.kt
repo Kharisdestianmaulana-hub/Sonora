@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
 
 interface MusicRepository {
     suspend fun getHomeSections(): Result<List<HomeSection>>
+    suspend fun getMusicCharts(countryCode: String): Result<List<Song>>
+    suspend fun getReleaseRadar(artistNames: List<String>): Result<List<SearchItem.AlbumItem>>
     suspend fun getBrowseDetail(browseId: String): Result<BrowseDetail>
     suspend fun getBrowseContinuation(continuationToken: String): Result<Pair<List<Song>, String?>>
     suspend fun getArtistDetail(browseIdOrName: String): Result<ArtistDetail>
