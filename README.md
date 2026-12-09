@@ -37,6 +37,18 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 ---
 
+## Planned for v1.3.0 (Roadmap)
+
+- **On-Device Local Music:** Scan and play local `MP3` / `M4A` / `FLAC` files from device storage via `MediaStore` in the Library tab, with LRCLIB lyrics support.
+- **Share to Sonora:** Open YouTube, YouTube Music, or Spotify song/playlist links directly from Android's Share menu (`ACTION_SEND`).
+- **Release Radar (*Baru dari Artis Favoritmu*):** Automatically surface the latest singles and albums from your top played artists on the Home screen.
+- **Music Charts on Home (*Tangga Lagu Musik*):** Dedicated **Indonesia | Global** Top Songs chart section on Home (audio/songs only, with rank badges).
+- **In-App Update Checker:** Check for new GitHub Releases from Settings / About Sonora with a direct download link.
+- **Batch Playlist & Album Download (*Unduh Semua*):** One-tap queue downloading for entire playlists and albums via `OfflineDownloadManager`.
+- **Now Playing Share Card:** Exportable aesthetic track share cards (`ExpressiveFlower` frame, dynamic artwork palette, title & artist) extending `LyricCardRenderer`.
+
+---
+
 ## Positioning & Target Audience
 
 - **Core Positioning:** A fast, native, and clean Android music client designed to feel effortless to open and use every day, without ads, cluttered social feeds, or heavy background overhead.
