@@ -46,6 +46,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 - **In-App Update Checker:** Check for new GitHub Releases from Settings / About Sonora with a direct download link.
 - **Batch Playlist & Album Download (*Unduh Semua*):** One-tap queue downloading for entire playlists and albums via `OfflineDownloadManager`.
 - **Now Playing Share Card:** Exportable aesthetic track share cards (`ExpressiveFlower` frame, dynamic artwork palette, title & artist) extending `LyricCardRenderer`.
+- **Instant Playback Optimization:** Parallel `IOS` + `ANDROID_VR` + `NewPipe` stream resolution, tuned ExoPlayer `DefaultLoadControl` startup buffer (`500–750ms`), and background pre-warming for top Home tracks.
 
 ---
 

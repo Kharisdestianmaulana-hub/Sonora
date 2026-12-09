@@ -1,5 +1,10 @@
 # Project Updates — Sonora
 
+## [2026-12-09] — Tambah Optimasi Pemutaran ke Roadmap v1.3.0
+- **Perubahan:** Menambahkan rencana **Instant Playback Optimization** (parallel `IOS` + `ANDROID_VR` + `NewPipe`, tuning buffer awal `DefaultLoadControl`, dan pre-warm Home top tracks) ke `README.md` dan `CHANGELOG.md`.
+- **File:** `README.md`, `CHANGELOG.md`
+- **Verifikasi:** Dokumentasi saja (belum implementasi kode).
+
 ## [2026-12-09] — Lengkapi Roadmap Sonora v1.3.0
 - **Perubahan:** Menambahkan rencana fitur `Batch Playlist & Album Download (Unduh Semua)` dan `Now Playing Share Card` ke daftar roadmap `v1.3.0` di `README.md` dan `CHANGELOG.md`.
 - **File:** `README.md`, `CHANGELOG.md`
