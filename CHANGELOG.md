@@ -26,33 +26,8 @@ All notable changes to **Sonora** are documented in this file.
 
 ### Changed
 - **Full Player & Home Refinements:** Inverted-U (`∩`) control dock (connected Shuffle/Repeat + proportional Skip 5s/10s), personalized Home sections (*Paling Sering Diputar*, *Artis Favoritmu*, *Lagu Disukai*), and 4-tab navigation (`Home | Vibes | Search | Library`) with Analytics in the Home top bar.
-
-## [1.1.0] - 2026-11-29
-
-### UI & Material 3 Expressive Overhaul
-- Added **Floating Pill Navigation Bar** with spring-animated pill tab indicators across the app.
-- Added **Wavy Perimeter Pill Mini Player** (`CircleShape`) with animated sine-wave progress wrapping around the pill and spinning `ExpressiveFlowerShape` artwork.
-- Added **M3 Expressive Playlist Cards** with alternating `primary`/`tertiary`/`secondary` tonal containers, asymmetric cover shapes, floating play badges, and segmented playlist rows in Library.
-- Added **Expressive Pill Control Dock** in Full Player with shape-and-width morphing Play/Pause button (`70.dp` squircle when paused to `88.dp` pill when playing).
-- Added **Full-Bleed Top Album Art** (`32.dp` rounded bottom corners) with directional Material Shared Axis X + scale transitions on track changes, plus **M3 Expressive Standard Slider** in Full Player.
-- Added **Desktop Mode** (immersive landscape 2-panel view with left full-bleed album art/gradient/metadata and right synced lyrics + controls), accessible from the bottom-right corner of the Full Player album art.
-- Redesigned **Settings** with M3 Expressive segmented cards, colored icon badges, connected pill selectors, `ExpressiveFlowerShape` color swatches, and an expressive About hero card.
-- Added animated 4-bar equalizer waveform overlay on active track covers in song lists, plus Control Center / lockscreen media notification tap support to open the Full Player directly.
-- Upgraded **Playlist Detail** and **Artist Detail** screens with `32.dp` rounded hero banners, `tertiaryContainer` metadata badges, segmented expressive song cards, alternating tonal album cards, and flower loading indicators.
-- Improved playback position persistence in `PlayerConnection` so the exact track position is saved periodically and on seek across app restarts.
-- Added **M3 Expressive FAB Menu** for sorting in Liked Songs & Downloaded, morphing filter pills & flower loading indicator in Search, and checkmark thumbs on Settings switches.
-- Added **Segmented Expressive List Cards** (`20.dp` outer corners, `4.dp` inner corners, `3.dp` spacing, high-contrast tonal surfaces) across Library, Analytics, and Home.
-- Added **ExpressiveFlowerShape** (10-petal scalloped M3 badge shape) for hero icons and decorative hero accents in Home, Library, and Analytics.
-- Added **Morphing Tab Pills** in Library and **Connected Button Group** (`Putar`, `Acak`, `Folder`) with spring press physics in Home, Library, and Detail headers.
-- Added two-way **`SharedTransitionLayout`** hero animation between Mini Player and Full Player (album art, title, artist, Skip Previous, Play/Pause, Skip Next) while preserving Cover ↔ Synced Lyrics artwork transitions.
-- Upgraded Home `MediaCard` (rounded containers, asymmetric covers, floating play badges) and `ArtistCircleCard` (`ExpressiveFlowerShape`), and aligned `Album & Single` card heights in Artist Detail.
-- Redesigned the **Play Queue** (`Antrean Putar`) and **Full Player Options / Audio Tweaks / Sleep Timer** bottom sheets with M3 Expressive grouped cards, pill selectors, and unified active-track highlighting.
-
-### Playback, Lyrics & Offline Downloads
-- Contained **Desktop Mode** Video Background inside the left album panel, preserved theme accent colors in portrait Video Mode, and surfaced the Desktop Mode button in Video Mode.
-- Added non-Latin lyrics fallback in `LrcLibClient` (strict artist + duration matching in LRCLIB followed by iTunes Search API international title resolution).
-- Added `audioFormatsCache` and in-flight request deduplication in `InnerTubeClient` to prevent download format picker timeouts, plus a **Coba Lagi** retry button on errors.
-- Updated the downloaded checkmark action in Full Player to open `DownloadFormatSheet` with the active format highlighted and an explicit **Hapus Unduhan Luring** button.
+- **UI & Material 3 Expressive Overhaul:** Floating Pill Navigation Bar, Wavy Perimeter Pill Mini Player, M3 Expressive Playlist Cards, morphing Play/Pause squircle, Full-Bleed Top Album Art, **Desktop Mode** (2-panel landscape), segmented Settings & About hero card, animated 4-bar equalizer overlay, two-way `SharedTransitionLayout` hero animation, **ExpressiveFlowerShape** badges, and **M3 Expressive FAB Menu** sorting.
+- **Playback, Lyrics & Offline Downloads:** Contained Desktop Mode video background, non-Latin lyrics fallback in `LrcLibClient`, `audioFormatsCache` + retry in `InnerTubeClient`, and `DownloadFormatSheet` with active format highlighting and explicit removal.
 
 ## [1.0.0-beta] - 2026-11-29
 
